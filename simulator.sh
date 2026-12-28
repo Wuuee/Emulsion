@@ -10,9 +10,8 @@ if not pads: sys.exit("No available iPad simulator")
 print(max(pads)[1])')
 echo "iPad simulator $device"
 xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
-xcodebuild -list -json > "$RUNNER_TEMP/list.json"
-cat "$RUNNER_TEMP/list.json"
-scheme=$(python3 -c 'import json,sys; s=next(iter(json.load(open(sys.argv[1])).values()))["schemes"];print("Emulsion" if "Emulsion" in s else s[0])' "$RUNNER_TEMP/list.json")
+scheme=Emulsion
+echo "Building $scheme"
 out="$RUNNER_TEMP/Derived"
 xcodebuild -quiet -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" build
 app=$(find "$out/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)

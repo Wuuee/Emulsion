@@ -22,6 +22,11 @@ class TestPreview(unittest.TestCase):
         self.assertNotEqual(render(im,-50,0).getpixel((100,100)), (169,95,48))
         self.assertEqual(im.getpixel((100,100)),(182,64,34))
 
+    def test_simulator_fixtures(self):
+        for shift, ev, expected in [(0,0,(169,95,48)),(-50,0,(132,95,48)),(50,1,(235,133,62))]:
+            with self.subTest(shift=shift, ev=ev):
+                self.assertEqual(render(sample(),shift,ev).getpixel((30,160)),expected)
+
     def test_gray(self):
         gray = Image.fromarray(np.arange(256,dtype='uint8')[None,:]).convert('RGB')
         for ev in [-2,0,2]:

@@ -46,3 +46,10 @@ jobs:
           path: preview.png
           if-no-files-found: error
           retention-days: 5
+      - name: Archive the tested playground
+        run: git archive --format=zip --output=Emulsion.zip HEAD Emulsion.swiftpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Emulsion-playground
+          path: Emulsion.zip
+          retention-days: 7

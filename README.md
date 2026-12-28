@@ -2,11 +2,11 @@
 
 Experimental iPad film preview with an offline sample and adjustable red sensitivity. The Studio model uses synthetic curves. No third-party film profiles are bundled.
 
-- Open Emulsion.swiftpm in Swift Playground on iPad. Device testing pending.
+- Open Emulsion.swiftpm in Swift Playground on iPad. Try the sample, change the red peak and EV, save one local recipe, then apply it to a photo. Share exports the rendered preview (long edge up to 1024 px for imports). Full-resolution export and device testing are pending.
 - Desktop demo with Python 3, NumPy, Pillow and Tk installed: python preview.py
 - Run python -m unittest -v test_preview for portable tests.
 - The full probe.py and reference.py experiments require optional local profiles described below.
-- Actions tests the synthetic model on Linux. Manual runs also type-check App.swift and Studio.swift with Xcode 27. This does not verify the package manifest or launch the app.
+- Actions tests the synthetic model on Linux. Manual runs and pushes to main with [ipad] in the commit message request an Xcode 27 simulator build. The simulator checks three RGB reference values on the red wall (tolerance one code value) before producing a screenshot. No signing credentials or personal photos are required.
 
 Prototype and tests developed with Codex assistance.
 
