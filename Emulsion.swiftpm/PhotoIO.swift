@@ -67,11 +67,11 @@ struct PhotoSource {
         return buffer as Data
     }
 
-    func export(shift: Double, ev: Double, type: UTType, green: Double = 0, blue: Double = 0) throws -> Data {
+    func export(shift: Double, ev: Double, type: UTType, green: Double = 0, blue: Double = 0, grade: Grade = Grade()) throws -> Data {
         try Task.checkCancellation()
         let result: CGImage = try autoreleasepool {
             let source = try decode(preview: false)
-            guard let image = Studio.render(source, shift: shift, ev: ev, green: green, blue: blue) else {
+            guard let image = Studio.render(source, shift: shift, ev: ev, green: green, blue: blue, grade: grade) else {
                 try Task.checkCancellation()
                 throw PhotoError.render
             }

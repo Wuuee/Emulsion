@@ -9,12 +9,21 @@ struct EmulsionApp: App {
     var body: some Scene { WindowGroup { ContentView() } }
 }
 
-private struct Settings: Equatable {
+private struct Settings: Equatable, Codable {
     var shift = 0.0
     var green = 0.0
     var blue = 0.0
     var ev = 0.0
+    var grade = Grade()
     var revision = 0
+    func matches(_ other: Settings) -> Bool {
+        var copy = other
+        copy.revision = revision
+        return copy == self
+    }
+    func render(_ image: CGImage) -> CGImage? {
+        Studio.render(image, shift: shift, ev: ev, green: green, blue: blue, grade: grade)
+    }
 }
 
 struct ContentView: View {
@@ -82,20 +91,168 @@ struct ContentView: View {
     }
     #endif
 
-    private var preview: some View {
-        ZStack {
-            Color.black.opacity(0.36)
-            if let frame = original ? input : (output ?? input) {
-                Image(decorative: frame, scale: 1)
-                    .resizable().scaledToFit().accessibilityLabel("Film preview")
-            }
-            if completed != settings && !original && message.isEmpty {
-                ProgressView().padding().background(.thinMaterial, in: Circle())
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+    private static let looks: [(String, Settings)] = [
+        ("Studio", Settings()),
+        ("Dune", Settings(shift: 25, ev: 0.25, grade: Grade(contrast: -0.08, saturation: -0.25, x: 0.44, y: 0.28))),
+        ("Fjord", Settings(green: -12, blue: -18, grade: Grade(contrast: 0.16, x: -0.45, y: -0.19))),
+        ("Ember", Settings(shift: 38, ev: -0.25, grade: Grade(contrast: 0.24, saturation: 0.16, x: 0.78, y: 0.16))),
+        ("Silver", Settings(grade: Grade(contrast: 0.18, saturation: -1))),
+        ("Moss", Settings(shift: -22, green: 20, grade: Grade(saturation: -0.16, x: -0.23, y: 0.46))),
+        ("Dusk", Settings(blue: 32, ev: -0.55, grade: Grade(contrast: 0.1, x: 0.12, y: -0.58))),
+        ("Chalk", Settings(ev: 0.6, grade: Grade(contrast: -0.17, saturation: -0.56)))
+    ]
+
+    @State private var panel = true
+    @State private var strip = true
+    @State private var showSpectrum = false
+    @State private var thumbs: [CGImage] = []
+    @State private var previous: Settings?
+    @GestureState private var holding = false
+    @State private var zoomed = false
+
+    private func apply(_ value: Settings) {
+        var next = value
+        next.revision = settings.revision
+        previous = settings
+        settings = next
+        original = false
     }
 
+    private var saved: Settings? {
+        if let data = recipe.data(using: .utf8), let saved = try? JSONDecoder().decode(Settings.self, from: data) {
+            return saved
+        }
+        let v = recipe.split(separator: ",").compactMap { Double($0) }
+        guard [2,4].contains(v.count), abs(v[0]) <= 50, abs(v[1]) <= 2 else { return nil }
+        return Settings(shift: v[0], green: v.count == 4 ? v[2] : 0, blue: v.count == 4 ? v[3] : 0, ev: v[1])
+    }
+
+    private var preview: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.1)
+                if let frame = (original || holding) ? input : (output ?? input) {
+                    Image(decorative: frame, scale: 1).resizable()
+                        .aspectRatio(contentMode: zoomed ? .fill : .fit)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped().accessibilityLabel("Photograph")
+                }
+                if holding || original {
+                    Text("Original").font(.caption.bold()).padding(8).background(.thinMaterial, in: Capsule())
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { zoomed.toggle() }
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.18).sequenced(before: DragGesture(minimumDistance: 0))
+                .updating($holding) { state, hold, _ in
+                    if case .second(true, _) = state { hold = true }
+                })
+        }.clipped()
+    }
+
+    private var filmstrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(Self.looks.indices, id: \.self) { i in
+                    let look = Self.looks[i]
+                    let selected = settings.matches(look.1)
+                    Button { apply(look.1) } label: {
+                        VStack(spacing: 4) {
+                            ZStack {
+                                Color.gray.opacity(0.15)
+                                if thumbs.indices.contains(i) {
+                                    Image(decorative: thumbs[i], scale: 1).resizable().scaledToFill()
+                                }
+                            }.frame(width: 80, height: 54).clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 7))
+                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
+                            Text(look.0).font(.caption2.weight(.medium)).foregroundStyle(selected ? Color.accentColor : .white)
+                        }
+                    }.buttonStyle(.plain)
+                }
+            }.padding(9)
+        }.frame(height: 96).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .task(id: settings.revision) {
+            thumbs = []
+            guard let source = input else { return }
+            let ratio = 144 / CGFloat(max(source.width, source.height))
+            let size = CGSize(width: max(1, CGFloat(source.width)*ratio), height: max(1, CGFloat(source.height)*ratio))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                UIImage(cgImage: source).draw(in: CGRect(origin: .zero, size: size))
+            }
+            guard let image = small.cgImage else { return }
+            for (_, value) in Self.looks {
+                guard let frame = await Task.detached(operation: { value.render(image) }).value, !Task.isCancelled else { return }
+                thumbs.append(frame)
+            }
+        }
+    }
+
+    private func control(_ title: String, _ binding: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(String(format: "%+.2f", binding.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
+            }.font(.caption)
+            Slider(value: binding, in: range, step: 0.01).accessibilityLabel(title)
+        }
+    }
+
+    private var tools: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack {
+                    Text("Color Adjustments").font(.subheadline.bold())
+                    Spacer()
+                    Button("Reset") { apply(Settings()) }.font(.caption)
+                }
+                Divider()
+                Label("Light", systemImage: "sun.max").font(.footnote.bold())
+                control("Exposure · EV", $settings.ev, range: -2...2)
+                control("Contrast", $settings.grade.contrast, range: -0.5...0.5)
+                control("Saturation", $settings.grade.saturation, range: -1...1)
+                Divider()
+                HStack {
+                    Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
+                    Spacer()
+                    Button { settings.grade.x = 0; settings.grade.y = 0 } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }.accessibilityLabel("Reset balance")
+                }
+                BalanceWheel(grade: $settings.grade).frame(height: 132)
+                Divider()
+                DisclosureGroup(isExpanded: $showSpectrum) {
+                    Picker("Layer", selection: $layer) {
+                        Text("Red").tag(0)
+                        Text("Green").tag(1)
+                        Text("Blue").tag(2)
+                    }.pickerStyle(.segmented)
+                    Spectrum(peaks: peaks, layer: layer, value: peak).frame(height: 84)
+                    Text("Peak · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
+                    Slider(value: peak, in: peakRange, step: 1).accessibilityLabel("Peak wavelength")
+                } label: {
+                    Label("Film Sensitivity", systemImage: "waveform.path").font(.footnote.bold())
+                }
+                Divider()
+                HStack {
+                    Button("Save recipe") {
+                        if let bytes = try? JSONEncoder().encode(settings) { recipe = String(decoding: bytes, as: UTF8.self) }
+                    }
+                    Spacer()
+                    Button("Apply saved") { if let s = saved { apply(s) } }.disabled(saved == nil)
+                }.font(.caption).buttonStyle(.bordered)
+                Button("Load sample") {
+                    selection = nil; sourcePhoto = nil; input = Self.sample(); output = nil
+                    original = false; message = ""; settings.revision += 1
+                }.font(.caption)
+            }.padding(16)
+        }
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.1)))
+    }
     private var peaks: [Double] { [620 + settings.shift, 535 + settings.green, 450 + settings.blue] }
     private var peakRange: ClosedRange<Double> { [570.0...670.0, 505.0...565.0, 400.0...500.0][layer] }
     private var peak: Binding<Double> {
@@ -110,68 +267,6 @@ struct ContentView: View {
         })
     }
 
-    private var tools: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("STUDIO 01").font(.caption.bold()).tracking(2)
-                Text("Synthetic film").font(.title2.bold())
-                Text("Choose a layer and drag its peak. Watch the colors change while the gray strip stays neutral.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Picker("Layer", selection: $layer) {
-                    Text("Red").tag(0)
-                    Text("Green").tag(1)
-                    Text("Blue").tag(2)
-                }.pickerStyle(.segmented)
-                Spectrum(peaks: peaks, layer: layer, value: peak).frame(height: 102)
-                HStack {
-                    Text(["Red", "Green", "Blue"][layer] + " peak")
-                    Spacer()
-                    Text("\(Int(peak.wrappedValue)) nm").monospacedDigit()
-                }
-                Slider(value: peak, in: peakRange, step: 1)
-                    .accessibilityLabel(["Red", "Green", "Blue"][layer] + " peak")
-                    .accessibilityValue("\(Int(peak.wrappedValue)) nanometers")
-                HStack {
-                    Text("Exposure")
-                    Spacer()
-                    Text(String(format: "%+.1f EV", settings.ev)).monospacedDigit()
-                }
-                Slider(value: $settings.ev, in: -2...2, step: 0.1).accessibilityLabel("Exposure")
-                Divider()
-                Toggle("Original", isOn: $original)
-                HStack {
-                    Button("Save recipe") {
-                        recipe = [settings.shift, settings.ev, settings.green, settings.blue].map { String($0) }.joined(separator: ",")
-                    }
-                    Spacer()
-                    Button("Apply saved") {
-                        var parts = recipe.split(separator: ",", omittingEmptySubsequences: false)
-                        if parts.count == 2 { parts.append(contentsOf: ["0","0"]) }
-                        guard parts.count == 4, let green = Double(parts[2]), let blue = Double(parts[3]),
-                              abs(green) <= 30, abs(blue) <= 50, let peak = Double(parts[0]), let gain = Double(parts[1]),
-                              (-50...50).contains(peak), (-2...2).contains(gain) else { return }
-                        settings.green = green; settings.blue = blue; settings.shift = peak; settings.ev = gain; original = false
-                    }.disabled(recipe.isEmpty)
-                }.buttonStyle(.bordered)
-                Button("Reset adjustments") {
-                    settings = Settings(revision: settings.revision); layer = 0; original = false
-                }
-                Button("Load sample") {
-                    selection = nil; sourcePhoto = nil; input = Self.sample(); output = nil
-                    original = false; message = ""; settings.revision += 1
-                }
-                if let result = output, completed == settings, !original {
-                    let image = Image(decorative: result, scale: 1)
-                    ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) {
-                        Label("Share preview", systemImage: "square.and.arrow.up")
-                    }
-                    Text("\(result.width) x \(result.height) px").font(.caption).foregroundStyle(.secondary)
-                }
-                if !message.isEmpty { Text(message).foregroundStyle(.orange) }
-            }.padding(18)
-        }.background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
-    }
-
     private func save(_ frame: CGImage, as type: UTType) {
         let photo = sourcePhoto, params = settings
         format = type
@@ -179,7 +274,7 @@ struct ContentView: View {
         saving = Task {
             defer { saving = nil }
             let worker = Task.detached(priority: .userInitiated) {
-                if let photo { return try photo.export(shift: params.shift, ev: params.ev, type: type, green: params.green, blue: params.blue) }
+                if let photo { return try photo.export(shift: params.shift, ev: params.ev, type: type, green: params.green, blue: params.blue, grade: params.grade) }
                 return try PhotoSource.encode(frame, type: type)
             }
             do {
@@ -194,37 +289,78 @@ struct ContentView: View {
         }
     }
 
-    var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Text("Emulsion").font(.title.bold())
-                Spacer()
-                PhotosPicker(selection: $selection, matching: .images) {
-                    Label("Open", systemImage: "photo")
-                }.buttonStyle(.bordered)
-                Menu {
-                    if let result = output {
-                        let w = sourcePhoto?.width ?? result.width
-                        let h = sourcePhoto?.height ?? result.height
-                        Section("Full size · \(w) × \(h) · sRGB") {
-                            Button("Save JPEG") { save(result, as: .jpeg) }
-                            Button("Save PNG") { save(result, as: .png) }
-                        }
-                    }
-                } label: {
-                    Label("Save", systemImage: "square.and.arrow.down")
-                }.disabled(original || completed != settings || output == nil)
+    private var toolbar: some View {
+        HStack(spacing: 17) {
+            PhotosPicker(selection: $selection, matching: .images) {
+                Label("Open", systemImage: "photo.on.rectangle")
             }
-            GeometryReader { geo in
-                if geo.size.width > 790 && geo.size.width > geo.size.height {
-                    HStack(spacing: 16) { preview; tools.frame(width: 306) }
-                } else {
-                    VStack(spacing: 12) { preview.frame(height: geo.size.height * 0.47); tools }
+            Button { if let old = previous { apply(old) } } label: {
+                Image(systemName: "arrow.uturn.backward")
+            }.disabled(previous == nil).accessibilityLabel("Swap previous recipe")
+            Spacer()
+            if completed != settings { ProgressView().controlSize(.small) }
+            Button { original.toggle() } label: {
+                Image(systemName: "rectangle.lefthalf.inset.filled").foregroundStyle(original ? Color.accentColor : .white)
+            }.accessibilityLabel("Compare original")
+            Button { strip.toggle() } label: {
+                Image(systemName: "film").foregroundStyle(strip ? Color.accentColor : .white)
+            }.accessibilityLabel("Show or hide looks")
+            Button { panel.toggle() } label: {
+                Image(systemName: "slider.horizontal.3").foregroundStyle(panel ? Color.accentColor : .white)
+            }.accessibilityLabel("Show or hide adjustments")
+            Menu {
+                if let result = output {
+                    let w = sourcePhoto?.width ?? result.width
+                    let h = sourcePhoto?.height ?? result.height
+                    Section("Full size · \(w) × \(h) · sRGB") {
+                        Button("Save JPEG") { save(result, as: .jpeg) }
+                        Button("Save PNG") { save(result, as: .png) }
+                    }
+                    let image = Image(decorative: result, scale: 1)
+                    ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) { Text("Share preview") }
                 }
+            } label: {
+                Text("Save").font(.subheadline.bold()).padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.accentColor, in: Capsule())
+            }.disabled(original || completed != settings || output == nil)
+        }
+        .labelStyle(.iconOnly).foregroundStyle(.white)
+        .padding(.horizontal, 16).frame(height: 46)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geo in
+                toolbar.overlay {
+                    if geo.size.width > 620 {
+                        Text("Emulsion").font(.subheadline.weight(.semibold)).allowsHitTesting(false)
+                    }
+                }
+            }.frame(height: 46)
+            GeometryReader { geo in
+                let wide = geo.size.width >= 760 && geo.size.width > geo.size.height
+                let rail: CGFloat = wide && panel ? 292 : 0
+                let bottom: CGFloat = !wide && panel ? min(370, geo.size.height * 0.41) : 0
+                ZStack(alignment: .topTrailing) {
+                    VStack(spacing: 8) {
+                        preview
+                        if strip { filmstrip }
+                    }
+                    .padding(.trailing, rail)
+                    .padding(.bottom, bottom)
+                    if panel {
+                        if wide { tools.frame(width: rail - 10) }
+                        else { tools.frame(height: bottom - 10).frame(maxHeight: .infinity, alignment: .bottom) }
+                    }
+                }.padding([.horizontal, .bottom], 10)
             }
         }
-        .padding(18).tint(Color(red: 0.95, green: 0.73, blue: 0.47))
-        .background(Color(white: 0.085)).preferredColorScheme(.dark)
+        .background(Color(white: 0.055)).preferredColorScheme(.dark)
+        .onChange(of: settings) { _, _ in original = false }
+        .onChange(of: settings.revision) { _, _ in zoomed = false; previous = nil }
+        .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
+            Button("OK") { message = "" }
+        } message: { Text(message) }
         .disabled(saving != nil || importing)
         .overlay {
             if saving != nil || importing {
@@ -245,7 +381,7 @@ struct ContentView: View {
             let params = settings
             do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
             let job = Task.detached(priority: .userInitiated) {
-                Studio.render(source, shift: params.shift, ev: params.ev, green: params.green, blue: params.blue)
+                Studio.render(source, shift: params.shift, ev: params.ev, green: params.green, blue: params.blue, grade: params.grade)
             }
             let result = await withTaskCancellationHandler(operation: { await job.value },
                                                            onCancel: { job.cancel() })
@@ -260,6 +396,10 @@ struct ContentView: View {
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
                 try? "JPEG + PNG verified. Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+                }
             }
             #endif
             if result == nil { message = "Preview unavailable." }
@@ -314,5 +454,33 @@ private struct Spectrum: View {
                 value = 380 + 400 * Double(event.location.x / max(1,geo.size.width))
             })
         }.accessibilityLabel("Layer sensitivities from 380 to 780 nanometers")
+    }
+}
+
+private struct BalanceWheel: View {
+    @Binding var grade: Grade
+    var body: some View {
+        GeometryReader { geo in
+            let radius = min(geo.size.width, geo.size.height) * 0.47
+            let colors = (0...12).map { Color(hue: Double($0)/12, saturation: 0.8, brightness: 0.94) }
+            ZStack {
+                Circle().fill(AngularGradient(colors: colors, center: .center))
+                Circle().fill(RadialGradient(colors: [.gray, .gray.opacity(0.85), .clear],
+                                             center: .center, startRadius: 0, endRadius: radius))
+                Circle().stroke(.white.opacity(0.6), lineWidth: 1)
+                Circle().stroke(.white, lineWidth: 2).frame(width: 12, height: 12).shadow(radius: 2)
+                    .offset(x: CGFloat(grade.x)*radius, y: CGFloat(grade.y)*radius)
+            }
+            .frame(width: 2*radius, height: 2*radius)
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                let x = Double(event.location.x / radius - 1)
+                let y = Double(event.location.y / radius - 1)
+                let scale = max(1.0, hypot(x,y))
+                grade.x = x/scale
+                grade.y = y/scale
+            })
+            .position(x: geo.size.width/2, y: geo.size.height/2)
+        }.accessibilityLabel("Color balance")
     }
 }

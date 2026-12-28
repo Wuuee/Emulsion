@@ -26,6 +26,8 @@ for i in {1..45}; do
     cat "$container/tmp/preview-ready"
     sleep 1
     xcrun simctl io "$device" screenshot ../preview.png
+    sleep 6
+    xcrun simctl io "$device" screenshot ../landscape.png
     exit 0
   fi
   sleep 1

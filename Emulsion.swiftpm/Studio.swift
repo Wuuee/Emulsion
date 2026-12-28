@@ -2,6 +2,17 @@ import Foundation
 import CoreGraphics
 
 // Synthetic, equal-energy illumination. No vendor profiles or assets.
+struct Grade: Equatable, Codable {
+    var contrast = 0.0
+    var saturation = 0.0
+    var x = 0.0
+    var y = 0.0
+
+    var gains: [Double] {
+        [x, -0.5*x + 0.866*y, -0.5*x - 0.866*y].map { exp2(0.65 * $0) }
+    }
+}
+
 enum Studio {
     static func projection(_ shift: Double, green: Double = 0, blue: Double = 0) -> [[Double]] {
         var rows = Array(repeating: [Double](repeating: 0, count: 3), count: 3)
@@ -36,7 +47,7 @@ enum Studio {
         }
     }
 
-    static func render(_ source: CGImage, shift: Double, ev: Double, green: Double = 0, blue: Double = 0) -> CGImage? {
+    static func render(_ source: CGImage, shift: Double, ev: Double, green: Double = 0, blue: Double = 0, grade: Grade = Grade()) -> CGImage? {
         let w = source.width, h = source.height
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: w, height: h,
@@ -53,20 +64,36 @@ enum Studio {
             let v = Double(n) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
+        let gains = grade.gains
+        let contributions = (0..<3).map { channel -> [SIMD3<Double>] in
+            let coeff = SIMD3(m[0][channel], m[1][channel], m[2][channel])
+            return decode.map { coeff * $0 }
+        }
+        let reds = contributions[0], greens = contributions[1], blues = contributions[2]
+        let balance = SIMD3(gains[0], gains[1], gains[2])
+        let contrast = 1.0 + grade.contrast
+        let sat = 1.0 + grade.saturation
+        func encode(_ value: Double) -> UInt8 {
+            let t = sqrt(max(0, min(1, value))) * 1024
+            let i = min(1023, Int(t))
+            let v = lut[i] + (t - Double(i)) * (lut[i+1] - lut[i])
+            let adjusted = 0.46 + contrast * (v - 0.46)
+            return UInt8(clamping: Int((adjusted * 255).rounded()))
+        }
         for y in 0..<h {
             if Task.isCancelled { return nil }
             for x in 0..<w {
                 let p = 4 * (y*w + x)
-                let r = decode[Int(pixels[p])]
-                let g = decode[Int(pixels[p+1])]
-                let b = decode[Int(pixels[p+2])]
-                for c in 0..<3 {
-                    let a = m[c]
-                    let t = sqrt(min(1, a[0]*r + a[1]*g + a[2]*b)) * 1024
-                    let i = min(1023, Int(t))
-                    let v = lut[i] + (t - Double(i)) * (lut[i+1] - lut[i])
-                    pixels[p+c] = UInt8(clamping: Int((v * 255).rounded()))
-                }
+                let red = reds[Int(pixels[p])]
+                let green = greens[Int(pixels[p+1])]
+                let blue = blues[Int(pixels[p+2])]
+                let rgb = (red + green + blue) * balance
+                let gray = 0.2126*rgb.x + 0.7152*rgb.y + 0.0722*rgb.z
+                let v = SIMD3<Double>(repeating: gray)
+                let color = v + (rgb - v) * sat
+                pixels[p] = encode(color.x)
+                pixels[p+1] = encode(color.y)
+                pixels[p+2] = encode(color.z)
             }
         }
         return context.makeImage()
