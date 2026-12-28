@@ -1,0 +1,122 @@
+import SwiftUI
+import ImageIO
+import UniformTypeIdentifiers
+
+struct PhotoFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.jpeg, .png] }
+    let data: Data
+    init(_ data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw PhotoError.decode }
+        data = bytes
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+enum PhotoError: LocalizedError {
+    case decode, size, render, encode
+    var errorDescription: String? {
+        switch self {
+        case .decode: return "Could not read this photo. Try a local JPEG, HEIC or PNG."
+        case .size: return "Full-size export supports up to 50 megapixels. You can still share the preview."
+        case .render: return "Not enough memory to render this photo."
+        case .encode: return "Could not encode the image."
+        }
+    }
+}
+
+struct PhotoSource {
+    let data: Data
+    let width: Int
+    let height: Int
+    init(_ bytes: Data) throws {
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = info[kCGImagePropertyPixelWidth] as? Int,
+              let h = info[kCGImagePropertyPixelHeight] as? Int, min(w,h) > 0 else { throw PhotoError.decode }
+        let rotated = (info[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+        width = rotated ? h : w
+        height = rotated ? w : h
+        data = bytes
+    }
+
+    func decode(preview: Bool) throws -> CGImage {
+        if !preview && width > 50_000_000 / height { throw PhotoError.size }
+        let edge = max(width,height)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: preview ? min(1024,edge) : edge
+        ]
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary),
+              preview || (image.width == width && image.height == height) else { throw PhotoError.decode }
+        return image
+    }
+
+    static func encode(_ image: CGImage, type: UTType) throws -> Data {
+        let buffer = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(buffer, type.identifier as CFString, 1, nil)
+        else { throw PhotoError.encode }
+        // Write only the newly rendered pixels. Never copy the input metadata dictionary.
+        let options: [CFString: Any] = type == .jpeg ? [kCGImageDestinationLossyCompressionQuality: 0.95] : [:]
+        CGImageDestinationAddImage(dest, image, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw PhotoError.encode }
+        return buffer as Data
+    }
+
+    func export(shift: Double, ev: Double, type: UTType) throws -> Data {
+        try Task.checkCancellation()
+        let result: CGImage = try autoreleasepool {
+            let source = try decode(preview: false)
+            guard let image = Studio.render(source, shift: shift, ev: ev) else {
+                try Task.checkCancellation()
+                throw PhotoError.render
+            }
+            return image
+        }
+        try Task.checkCancellation()
+        return try Self.encode(result, type: type)
+    }
+}
+
+#if targetEnvironment(simulator)
+extension PhotoSource {
+    static func verifyExport() throws {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: 1200, height: 600, bitsPerComponent: 8,
+                                  bytesPerRow: 4800, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw PhotoError.render }
+        ctx.setFillColor(red: 182/255.0, green: 64/255.0, blue: 34/255.0, alpha: 1)
+        ctx.fill(CGRect(x: 0,y: 0,width: 1200,height: 600))
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(CGRect(x: 600,y: 0,width: 600,height: 600))
+        let bytes = NSMutableData()
+        guard let dst = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil),
+              let image = ctx.makeImage() else { throw PhotoError.encode }
+        let metadata: [CFString: Any] = [kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 1.0, kCGImagePropertyGPSLatitudeRef: "N"]]
+        CGImageDestinationAddImage(dst, image, metadata as CFDictionary)
+        guard CGImageDestinationFinalize(dst) else { throw PhotoError.encode }
+        let src = try PhotoSource(bytes as Data)
+        guard try src.decode(preview: true).height == 1024 else { throw PhotoError.decode }
+        for type in [UTType.jpeg, .png] {
+            let encoded = try src.export(shift: 0, ev: 0, type: type)
+            let back = try PhotoSource(encoded).decode(preview: false)
+            guard back.width == 600, back.height == 1200,
+                  let file = CGImageSourceCreateWithData(encoded as CFData, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
+                  properties[kCGImagePropertyGPSDictionary] == nil,
+                  let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                  let patch = back.cropping(to: CGRect(x: 100,y: 100,width: 1,height: 1))
+            else { throw PhotoError.decode }
+            pixel.draw(patch, in: CGRect(x: 0,y: 0,width: 1,height: 1))
+            let rgb = pixel.data!.assumingMemoryBound(to: UInt8.self)
+            for (i,v) in [169,95,48].enumerated() where abs(Int(rgb[i])-v) > 6 { throw PhotoError.render }
+        }
+    }
+}
+#endif

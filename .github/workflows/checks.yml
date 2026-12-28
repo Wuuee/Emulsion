@@ -37,7 +37,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-            -target arm64-apple-ios17.0-simulator App.swift Studio.swift
+            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift
       - name: Build and launch the app playground
         run: bash simulator.sh
       - uses: actions/upload-artifact@v4
