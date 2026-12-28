@@ -1,0 +1,40 @@
+name: Emulsion checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up headless tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-numpy python3-pil python3-pil.imagetk python3-tk
+      - name: Test synthetic preview without vendor profiles
+        run: |
+          /usr/bin/python3 -m unittest -v test_preview
+          /usr/bin/python3 -c "from reference import check; check('studio')"
+  swift:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Type-check Swift sources for iPad simulator
+        working-directory: Emulsion.swiftpm
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
+            -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target arm64-apple-ios17.0-simulator App.swift Studio.swift

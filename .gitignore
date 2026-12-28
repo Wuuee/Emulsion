@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.zip
+*.p12
+*.mobileprovision
+.env
