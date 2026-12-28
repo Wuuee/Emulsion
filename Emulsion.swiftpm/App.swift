@@ -27,6 +27,7 @@ private struct Settings: Equatable, Codable {
 }
 
 struct ContentView: View {
+    private let accent = Color(red: 0.22, green: 0.63, blue: 1.0)
     @AppStorage("studio.recipe") private var recipe = ""
     @State private var layer = 0
     @State private var settings = Settings()
@@ -109,6 +110,7 @@ struct ContentView: View {
     @State private var previous: Settings?
     @GestureState private var holding = false
     @State private var zoomed = false
+    @State private var inspectWideLayout = false
 
     private func apply(_ value: Settings) {
         var next = value
@@ -165,13 +167,13 @@ struct ContentView: View {
                                 }
                             }.frame(width: 80, height: 54).clipped()
                                 .clipShape(RoundedRectangle(cornerRadius: 7))
-                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
-                            Text(look.0).font(.caption2.weight(.medium)).foregroundStyle(selected ? Color.accentColor : .white)
+                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? accent : .clear, lineWidth: 2))
+                            Text(look.0).font(.caption2.weight(.medium)).foregroundStyle(selected ? accent : .white)
                         }
                     }.buttonStyle(.plain)
                 }
-            }.padding(9)
-        }.frame(height: 96).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }.padding(9).frame(minWidth: 0, alignment: .center)
+        }.frame(maxWidth: 710).frame(height: 96).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
         .task(id: settings.revision) {
             thumbs = []
             guard let source = input else { return }
@@ -201,7 +203,7 @@ struct ContentView: View {
         }
     }
 
-    private var tools: some View {
+    private func tools(split: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
@@ -210,19 +212,25 @@ struct ContentView: View {
                     Button("Reset") { apply(Settings()) }.font(.caption)
                 }
                 Divider()
-                Label("Light", systemImage: "sun.max").font(.footnote.bold())
-                control("Exposure · EV", $settings.ev, range: -2...2)
-                control("Contrast", $settings.grade.contrast, range: -0.5...0.5)
-                control("Saturation", $settings.grade.saturation, range: -1...1)
-                Divider()
-                HStack {
-                    Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
-                    Spacer()
-                    Button { settings.grade.x = 0; settings.grade.y = 0 } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                    }.accessibilityLabel("Reset balance")
-                }
-                BalanceWheel(grade: $settings.grade).frame(height: 132)
+                let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
+                layout {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Light", systemImage: "sun.max").font(.footnote.bold())
+                        control("Exposure · EV", $settings.ev, range: -2...2)
+                        control("Contrast", $settings.grade.contrast, range: -0.5...0.5)
+                        control("Saturation", $settings.grade.saturation, range: -1...1)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
+                            Spacer()
+                            Button { settings.grade.x = 0; settings.grade.y = 0 } label: {
+                                Image(systemName: "arrow.counterclockwise")
+                            }.accessibilityLabel("Reset balance")
+                        }
+                        BalanceWheel(grade: $settings.grade).frame(height: 132)
+                            }
+                        }
                 Divider()
                 DisclosureGroup(isExpanded: $showSpectrum) {
                     Picker("Layer", selection: $layer) {
@@ -300,13 +308,13 @@ struct ContentView: View {
             Spacer()
             if completed != settings { ProgressView().controlSize(.small) }
             Button { original.toggle() } label: {
-                Image(systemName: "rectangle.lefthalf.inset.filled").foregroundStyle(original ? Color.accentColor : .white)
+                Image(systemName: "rectangle.lefthalf.inset.filled").foregroundStyle(original ? accent : .white)
             }.accessibilityLabel("Compare original")
             Button { strip.toggle() } label: {
-                Image(systemName: "film").foregroundStyle(strip ? Color.accentColor : .white)
+                Image(systemName: "film").foregroundStyle(strip ? accent : .white)
             }.accessibilityLabel("Show or hide looks")
             Button { panel.toggle() } label: {
-                Image(systemName: "slider.horizontal.3").foregroundStyle(panel ? Color.accentColor : .white)
+                Image(systemName: "slider.horizontal.3").foregroundStyle(panel ? accent : .white)
             }.accessibilityLabel("Show or hide adjustments")
             Menu {
                 if let result = output {
@@ -321,7 +329,7 @@ struct ContentView: View {
                 }
             } label: {
                 Text("Save").font(.subheadline.bold()).padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(Color.accentColor, in: Capsule())
+                    .background(accent, in: Capsule())
             }.disabled(original || completed != settings || output == nil)
         }
         .labelStyle(.iconOnly).foregroundStyle(.white)
@@ -339,7 +347,7 @@ struct ContentView: View {
             }.frame(height: 46)
             GeometryReader { geo in
                 let wide = geo.size.width >= 760 && geo.size.width > geo.size.height
-                let rail: CGFloat = wide && panel ? 292 : 0
+                let rail: CGFloat = wide && panel ? 266 : 0
                 let bottom: CGFloat = !wide && panel ? min(370, geo.size.height * 0.41) : 0
                 ZStack(alignment: .topTrailing) {
                     VStack(spacing: 8) {
@@ -349,13 +357,15 @@ struct ContentView: View {
                     .padding(.trailing, rail)
                     .padding(.bottom, bottom)
                     if panel {
-                        if wide { tools.frame(width: rail - 10) }
-                        else { tools.frame(height: bottom - 10).frame(maxHeight: .infinity, alignment: .bottom) }
+                        if wide { tools(split: false).frame(width: rail - 10) }
+                        else { tools(split: geo.size.width > 570).frame(height: bottom - 10).frame(maxHeight: .infinity, alignment: .bottom) }
                     }
                 }.padding([.horizontal, .bottom], 10)
             }
         }
+        .frame(width: inspectWideLayout ? 980 : nil, height: inspectWideLayout ? 700 : nil)
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
+        .tint(accent)
         .onChange(of: settings) { _, _ in original = false }
         .onChange(of: settings.revision) { _, _ in zoomed = false; previous = nil }
         .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
@@ -396,9 +406,18 @@ struct ContentView: View {
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
                 try? "JPEG + PNG verified. Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
-                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                inspectWideLayout = true
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+                   let window = scene.windows.first(where: { $0.isKeyWindow }) {
+                    let bounds = window.safeAreaLayoutGuide.layoutFrame
+                    let origin = CGPoint(x: bounds.midX - 490, y: bounds.midY - 350)
+                    let capture = UIGraphicsImageRenderer(size: CGSize(width: 980, height: 700)).image { ctx in
+                        ctx.cgContext.translateBy(x: -origin.x, y: -origin.y)
+                        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                    }
+                    try? capture.pngData()?.write(to: marker.deletingLastPathComponent().appendingPathComponent("wide.png"), options: .atomic)
                 }
             }
             #endif

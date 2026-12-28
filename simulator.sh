@@ -26,8 +26,11 @@ for i in {1..45}; do
     cat "$container/tmp/preview-ready"
     sleep 1
     xcrun simctl io "$device" screenshot ../preview.png
-    sleep 6
-    xcrun simctl io "$device" screenshot ../landscape.png
+    for n in {1..20}; do
+      if test -s "$container/tmp/wide.png"; then break; fi
+      sleep 1
+    done
+    cp "$container/tmp/wide.png" ../landscape.png
     exit 0
   fi
   sleep 1
