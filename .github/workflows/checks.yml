@@ -24,7 +24,7 @@ jobs:
           /usr/bin/python3 -m unittest -v test_preview
           /usr/bin/python3 -c "from reference import check; check('studio')"
   swift:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[ipad]'))
     runs-on: xcode-27
     timeout-minutes: 8
     steps:
@@ -38,3 +38,11 @@ jobs:
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
             -target arm64-apple-ios17.0-simulator App.swift Studio.swift
+      - name: Build and launch the app playground
+        run: bash simulator.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipad-preview
+          path: preview.png
+          if-no-files-found: error
+          retention-days: 5

@@ -87,6 +87,12 @@ struct ContentView: View {
                                                            onCancel: { job.cancel() })
             guard !Task.isCancelled else { return }
             output = result
+            #if targetEnvironment(simulator)
+            if let result, ProcessInfo.processInfo.arguments.contains("--smoke-test") {
+                let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
+                try? "Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
+            }
+            #endif
             if result == nil { message = "Preview unavailable." }
         }
         .task(id: selection) {
