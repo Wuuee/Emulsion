@@ -3,7 +3,7 @@ import CoreGraphics
 
 // Synthetic, equal-energy illumination. No vendor profiles or assets.
 enum Studio {
-    static func projection(_ shift: Double) -> [[Double]] {
+    static func projection(_ shift: Double, green: Double = 0, blue: Double = 0) -> [[Double]] {
         var rows = Array(repeating: [Double](repeating: 0, count: 3), count: 3)
         for k in 0...80 {
             let wavelength = 380.0 + 5.0 * Double(k)
@@ -13,7 +13,7 @@ enum Studio {
             }
             let basis = [620.0, 535, 450].map { bell($0, 42) }
             let sum = basis.reduce(0, +)
-            for (i, center) in [620 + shift, 535, 450].enumerated() {
+            for (i, center) in [620 + shift, 535 + green, 450 + blue].enumerated() {
                 let weight = bell(center, 29) * ((k == 0 || k == 80) ? 0.5 : 1)
                 for j in 0..<3 { rows[i][j] += weight * basis[j] / sum }
             }
@@ -36,7 +36,7 @@ enum Studio {
         }
     }
 
-    static func render(_ source: CGImage, shift: Double, ev: Double) -> CGImage? {
+    static func render(_ source: CGImage, shift: Double, ev: Double, green: Double = 0, blue: Double = 0) -> CGImage? {
         let w = source.width, h = source.height
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: w, height: h,
@@ -48,7 +48,7 @@ enum Studio {
         context.fill(box)
         context.draw(source, in: box)
         let pixels = data.assumingMemoryBound(to: UInt8.self)
-        let m = projection(shift), lut = table(ev)
+        let m = projection(shift, green: green, blue: blue), lut = table(ev)
         let decode = (0...255).map { n -> Double in
             let v = Double(n) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)

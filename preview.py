@@ -36,8 +36,8 @@ def load_photo(path):
         return src.convert('RGB')
 
 
-def render(im, shift, ev):
-    b,w,tone = model('studio', shift)
+def render(im, shift, ev, green=0, blue=0):
+    b,w,tone = model('studio', shift, green, blue)
     a = np.asarray(im, np.float32)/255
     linear = np.where(a <= .04045, a/12.92, ((a+.055)/1.055)**2.4)
     result = lookup(bake(tone,ev,1025), linear @ (b.T @ w).astype('f'))
@@ -52,6 +52,8 @@ def main():
     source = sample()
     pending = None
     peak = tk.IntVar(value=620)
+    green = tk.IntVar(value=535)
+    blue = tk.IntVar(value=450)
     exposure = tk.DoubleVar(value=0)
     original = tk.BooleanVar()
     bar = tk.Frame(root,bg=bg)
@@ -63,7 +65,7 @@ def main():
     def update():
         nonlocal pending
         pending = None
-        result = source if original.get() else render(source, peak.get()-620, exposure.get())
+        result = source if original.get() else render(source, peak.get()-620, exposure.get(), green.get()-535, blue.get()-450)
         screen.photo = ImageTk.PhotoImage(result)
         screen.itemconfigure(frame,image=screen.photo)
     def queue(*args):
@@ -84,6 +86,8 @@ def main():
             queue()
     def reset():
         peak.set(620)
+        green.set(535)
+        blue.set(450)
         exposure.set(0)
         original.set(False)
         queue()
@@ -91,7 +95,7 @@ def main():
         tk.Button(bar,text=label,command=action,bg=fg,relief='flat',padx=10).pack(side='right',padx=5)
     tk.Checkbutton(bar,text='Original',variable=original,command=queue,bg=bg,fg=fg,
                    selectcolor=bg).pack(side='right',padx=8)
-    for title,var,start,end,step in [('Red peak (nm)',peak,570,670,1),('Exposure (EV)',exposure,-2,2,.1)]:
+    for title,var,start,end,step in [('Red peak (nm)',peak,570,670,1),('Green peak (nm)',green,505,565,1),('Blue peak (nm)',blue,400,500,1),('Exposure (EV)',exposure,-2,2,.1)]:
         tk.Scale(root,label=title,variable=var,from_=start,to=end,resolution=step,orient='horizontal',
                  command=queue,bg=bg,fg=fg,troughcolor=accent,highlightthickness=0).pack(fill='x',padx=16,pady=4)
     queue()

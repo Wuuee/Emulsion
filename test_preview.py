@@ -27,6 +27,16 @@ class TestPreview(unittest.TestCase):
             with self.subTest(shift=shift, ev=ev):
                 self.assertEqual(render(sample(),shift,ev).getpixel((30,160)),expected)
 
+    def test_three_layers(self):
+        im = sample()
+        self.assertEqual(render(im,-20,.3,25,45).getpixel((30,160)), (173,134,69))
+        ref = np.asarray(render(im,0,0))
+        for i, offsets in enumerate([(25,0,0), (0,25,0), (0,0,45)]):
+            r,g,b = offsets
+            changed = np.asarray(render(im,r,0,g,b))
+            self.assertEqual(np.any(ref != changed, axis=(0,1)).tolist(), [c == i for c in range(3)])
+            np.testing.assert_allclose(changed[-1], ref[-1], atol=1)
+
     def test_gray(self):
         gray = Image.fromarray(np.arange(256,dtype='uint8')[None,:]).convert('RGB')
         for ev in [-2,0,2]:

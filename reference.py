@@ -8,7 +8,7 @@ from probe import ROOT, weights
 STOCKS = ("kodak_portra_400", "kodak_gold_200", "kodak_vision3_500t", "studio")
 
 
-def model(stock, shift=0):
+def model(stock, shift=0, green=0, blue=0):
     wl = np.arange(380, 781, 5)[:, None]
     def gaussian(centers, width):
         return np.exp(-0.5*((wl - centers)/width)**2)
@@ -16,7 +16,7 @@ def model(stock, shift=0):
     basis = gaussian([620, 535, 450], 42)
     basis /= basis.sum(axis=1, keepdims=True)
     if stock == "studio":
-        sens = gaussian([620 + shift, 535, 450], 29)
+        sens = gaussian([620 + shift, 535 + green, 450 + blue], 29)
         def curve(x):
             return 2 / (1 + np.exp(-1.6*x))
     else:

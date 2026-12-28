@@ -1,8 +1,8 @@
 # Emulsion
 
-Experimental iPad film preview with an offline sample and adjustable red sensitivity. The Studio model uses synthetic curves. No third-party film profiles are bundled.
+Experimental iPad film preview with an offline sample and interactive RGB sensitivity curves. The Studio model uses synthetic curves. No third-party film profiles are bundled.
 
-- Open Emulsion.swiftpm in Swift Playground on iPad. Try the sample, change the red peak and EV, save one local recipe, then apply it to a photo. Share exports the rendered preview (long edge up to 1024 px for imports). Save full size re-renders the selected photo at its oriented dimensions (up to 50 MP, opaque 8-bit sRGB JPEG or PNG). The sample exports at 768 × 432. Verify memory use on a physical iPad before relying on large exports. Original files and EXIF metadata are not copied into the output.
+- Open Emulsion.swiftpm in Swift Playground on iPad. Try the sample, select a layer, drag its peak and adjust EV, save one local recipe, then apply it to a photo. Share exports the rendered preview (long edge up to 1024 px for imports). The Save menu re-renders the selected photo at its oriented dimensions (up to 50 MP, opaque 8-bit sRGB JPEG or PNG). The sample exports at 768 × 432. Verify memory use on a physical iPad before relying on large exports. Original files and EXIF metadata are not copied into the output.
 - Desktop demo with Python 3, NumPy, Pillow and Tk installed: python preview.py
 - Run python -m unittest -v test_preview for portable tests.
 - The full probe.py and reference.py experiments require optional local profiles described below.

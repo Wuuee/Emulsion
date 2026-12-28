@@ -11,12 +11,15 @@ struct EmulsionApp: App {
 
 private struct Settings: Equatable {
     var shift = 0.0
+    var green = 0.0
+    var blue = 0.0
     var ev = 0.0
     var revision = 0
 }
 
 struct ContentView: View {
     @AppStorage("studio.recipe") private var recipe = ""
+    @State private var layer = 0
     @State private var settings = Settings()
     @State private var input: CGImage? = sample()
     @State private var output: CGImage?
@@ -93,22 +96,41 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 
+    private var peaks: [Double] { [620 + settings.shift, 535 + settings.green, 450 + settings.blue] }
+    private var peakRange: ClosedRange<Double> { [570.0...670.0, 505.0...565.0, 400.0...500.0][layer] }
+    private var peak: Binding<Double> {
+        Binding(get: { peaks[layer] }, set: { newValue in
+            let value = max(peakRange.lowerBound, min(peakRange.upperBound, newValue.rounded()))
+            switch layer {
+            case 0: settings.shift = value - 620
+            case 1: settings.green = value - 535
+            default: settings.blue = value - 450
+            }
+            original = false
+        })
+    }
+
     private var tools: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("STUDIO 01").font(.caption.bold()).tracking(2)
                 Text("Synthetic film").font(.title2.bold())
-                Text("Move the red peak toward green. Watch the red wall darken while the gray strip stays neutral.")
+                Text("Choose a layer and drag its peak. Watch the colors change while the gray strip stays neutral.")
                     .font(.callout).foregroundStyle(.secondary)
-                Spectrum(shift: settings.shift).frame(height: 100)
+                Picker("Layer", selection: $layer) {
+                    Text("Red").tag(0)
+                    Text("Green").tag(1)
+                    Text("Blue").tag(2)
+                }.pickerStyle(.segmented)
+                Spectrum(peaks: peaks, layer: layer, value: peak).frame(height: 102)
                 HStack {
-                    Text("Red peak")
+                    Text(["Red", "Green", "Blue"][layer] + " peak")
                     Spacer()
-                    Text("\(Int(620 + settings.shift)) nm").monospacedDigit()
+                    Text("\(Int(peak.wrappedValue)) nm").monospacedDigit()
                 }
-                Slider(value: $settings.shift, in: -50...50, step: 1)
-                    .accessibilityLabel("Red peak")
-                    .accessibilityValue("\(Int(620 + settings.shift)) nanometers")
+                Slider(value: peak, in: peakRange, step: 1)
+                    .accessibilityLabel(["Red", "Green", "Blue"][layer] + " peak")
+                    .accessibilityValue("\(Int(peak.wrappedValue)) nanometers")
                 HStack {
                     Text("Exposure")
                     Spacer()
@@ -119,38 +141,26 @@ struct ContentView: View {
                 Toggle("Original", isOn: $original)
                 HStack {
                     Button("Save recipe") {
-                        recipe = String(settings.shift) + "," + String(settings.ev)
+                        recipe = [settings.shift, settings.ev, settings.green, settings.blue].map { String($0) }.joined(separator: ",")
                     }
                     Spacer()
                     Button("Apply saved") {
-                        let parts = recipe.split(separator: ",")
-                        guard parts.count == 2, let peak = Double(parts[0]), let gain = Double(parts[1]),
+                        var parts = recipe.split(separator: ",", omittingEmptySubsequences: false)
+                        if parts.count == 2 { parts.append(contentsOf: ["0","0"]) }
+                        guard parts.count == 4, let green = Double(parts[2]), let blue = Double(parts[3]),
+                              abs(green) <= 30, abs(blue) <= 50, let peak = Double(parts[0]), let gain = Double(parts[1]),
                               (-50...50).contains(peak), (-2...2).contains(gain) else { return }
-                        settings.shift = peak; settings.ev = gain; original = false
+                        settings.green = green; settings.blue = blue; settings.shift = peak; settings.ev = gain; original = false
                     }.disabled(recipe.isEmpty)
                 }.buttonStyle(.bordered)
                 Button("Reset adjustments") {
-                    settings.shift = 0; settings.ev = 0; original = false
+                    settings = Settings(revision: settings.revision); layer = 0; original = false
                 }
                 Button("Load sample") {
                     selection = nil; sourcePhoto = nil; input = Self.sample(); output = nil
                     original = false; message = ""; settings.revision += 1
                 }
                 if let result = output, completed == settings, !original {
-                    Divider()
-                    Text("EXPORT").font(.caption.bold()).tracking(2)
-                    Picker("Image format", selection: $format) {
-                        Text("JPEG").tag(UTType.jpeg)
-                        Text("PNG").tag(UTType.png)
-                    }.pickerStyle(.segmented)
-                    Button {
-                        save(result)
-                    } label: {
-                        Label("Save full size", systemImage: "square.and.arrow.down")
-                            .frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent)
-                    Text("\(sourcePhoto?.width ?? result.width) × \(sourcePhoto?.height ?? result.height) px · sRGB")
-                        .font(.caption).foregroundStyle(.secondary)
                     let image = Image(decorative: result, scale: 1)
                     ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) {
                         Label("Share preview", systemImage: "square.and.arrow.up")
@@ -162,13 +172,14 @@ struct ContentView: View {
         }.background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func save(_ frame: CGImage) {
-        let photo = sourcePhoto, params = settings, type = format
+    private func save(_ frame: CGImage, as type: UTType) {
+        let photo = sourcePhoto, params = settings
+        format = type
         message = ""
         saving = Task {
             defer { saving = nil }
             let worker = Task.detached(priority: .userInitiated) {
-                if let photo { return try photo.export(shift: params.shift, ev: params.ev, type: type) }
+                if let photo { return try photo.export(shift: params.shift, ev: params.ev, type: type, green: params.green, blue: params.blue) }
                 return try PhotoSource.encode(frame, type: type)
             }
             do {
@@ -191,6 +202,18 @@ struct ContentView: View {
                 PhotosPicker(selection: $selection, matching: .images) {
                     Label("Open", systemImage: "photo")
                 }.buttonStyle(.bordered)
+                Menu {
+                    if let result = output {
+                        let w = sourcePhoto?.width ?? result.width
+                        let h = sourcePhoto?.height ?? result.height
+                        Section("Full size · \(w) × \(h) · sRGB") {
+                            Button("Save JPEG") { save(result, as: .jpeg) }
+                            Button("Save PNG") { save(result, as: .png) }
+                        }
+                    }
+                } label: {
+                    Label("Save", systemImage: "square.and.arrow.down")
+                }.disabled(original || completed != settings || output == nil)
             }
             GeometryReader { geo in
                 if geo.size.width > 790 && geo.size.width > geo.size.height {
@@ -222,7 +245,7 @@ struct ContentView: View {
             let params = settings
             do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
             let job = Task.detached(priority: .userInitiated) {
-                Studio.render(source, shift: params.shift, ev: params.ev)
+                Studio.render(source, shift: params.shift, ev: params.ev, green: params.green, blue: params.blue)
             }
             let result = await withTaskCancellationHandler(operation: { await job.value },
                                                            onCancel: { job.cancel() })
@@ -263,20 +286,33 @@ struct ContentView: View {
 }
 
 private struct Spectrum: View {
-    var shift: Double
+    let peaks: [Double]
+    let layer: Int
+    @Binding var value: Double
+
     var body: some View {
-        Canvas { context, size in
-            for (center, color) in [(450.0, Color.cyan), (535.0, Color.mint), (620 + shift, Color.orange)] {
-                var path = Path()
-                for i in 0...80 {
-                    let x = CGFloat(i) * size.width / 80
-                    let z = (380 + 5 * Double(i) - center) / 29
-                    let y = size.height * CGFloat(1 - 0.95 * exp(-0.5 * z * z))
-                    let point = CGPoint(x: x, y: y)
-                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        GeometryReader { geo in
+            Canvas { context, size in
+                let colors: [Color] = [.orange, .mint, .cyan]
+                for i in [0,1,2] {
+                    let center = peaks[i]
+                    var path = Path()
+                    for k in 0...80 {
+                        let x = CGFloat(k) * size.width / 80
+                        let z = (380 + 5 * Double(k) - center) / 29
+                        let y = size.height - 14 - (size.height - 26) * CGFloat(exp(-0.5 * z * z))
+                        let point = CGPoint(x: x, y: y)
+                        if k == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                    context.stroke(path, with: .color(colors[i].opacity(layer == i ? 1 : 0.55)), lineWidth: layer == i ? 3 : 1.5)
                 }
-                context.stroke(path, with: .color(color), lineWidth: 2)
+                let x = CGFloat((peaks[layer] - 380) / 400) * size.width
+                context.fill(Path(ellipseIn: CGRect(x: x-6, y: 6, width: 12, height: 12)), with: .color(colors[layer]))
             }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 2).onChanged { event in
+                value = 380 + 400 * Double(event.location.x / max(1,geo.size.width))
+            })
         }.accessibilityLabel("Layer sensitivities from 380 to 780 nanometers")
     }
 }

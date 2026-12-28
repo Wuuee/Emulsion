@@ -67,11 +67,11 @@ struct PhotoSource {
         return buffer as Data
     }
 
-    func export(shift: Double, ev: Double, type: UTType) throws -> Data {
+    func export(shift: Double, ev: Double, type: UTType, green: Double = 0, blue: Double = 0) throws -> Data {
         try Task.checkCancellation()
         let result: CGImage = try autoreleasepool {
             let source = try decode(preview: false)
-            guard let image = Studio.render(source, shift: shift, ev: ev) else {
+            guard let image = Studio.render(source, shift: shift, ev: ev, green: green, blue: blue) else {
                 try Task.checkCancellation()
                 throw PhotoError.render
             }
@@ -103,7 +103,7 @@ extension PhotoSource {
         let src = try PhotoSource(bytes as Data)
         guard try src.decode(preview: true).height == 1024 else { throw PhotoError.decode }
         for type in [UTType.jpeg, .png] {
-            let encoded = try src.export(shift: 0, ev: 0, type: type)
+            let encoded = try src.export(shift: -20, ev: 0.3, type: type, green: 25, blue: 45)
             let back = try PhotoSource(encoded).decode(preview: false)
             guard back.width == 600, back.height == 1200,
                   let file = CGImageSourceCreateWithData(encoded as CFData, nil),
@@ -115,7 +115,7 @@ extension PhotoSource {
             else { throw PhotoError.decode }
             pixel.draw(patch, in: CGRect(x: 0,y: 0,width: 1,height: 1))
             let rgb = pixel.data!.assumingMemoryBound(to: UInt8.self)
-            for (i,v) in [169,95,48].enumerated() where abs(Int(rgb[i])-v) > 6 { throw PhotoError.render }
+            for (i,v) in [173,134,69].enumerated() where abs(Int(rgb[i])-v) > 6 { throw PhotoError.render }
         }
     }
 }
