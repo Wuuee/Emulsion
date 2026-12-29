@@ -85,6 +85,10 @@ struct PhotoSource {
 #if targetEnvironment(simulator)
 extension PhotoSource {
     static func verifyExport() throws {
+        do {
+            _ = try PhotoSource(Data([0,1,2,3]))
+            fatalError("Invalid input accepted")
+        } catch PhotoError.decode {}
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let ctx = CGContext(data: nil, width: 1200, height: 600, bitsPerComponent: 8,
                                   bytesPerRow: 4800, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -102,6 +106,12 @@ extension PhotoSource {
         guard CGImageDestinationFinalize(dst) else { throw PhotoError.encode }
         let src = try PhotoSource(bytes as Data)
         guard try src.decode(preview: true).height == 1024 else { throw PhotoError.decode }
+        let finish = Grade(contrast: 0.2, protection: 0.8, grain: 0.4, halation: 0.6)
+        let preview = try src.decode(preview: true)
+        guard let graded = Studio.render(preview, shift: 0, ev: 0, grade: finish) else { throw PhotoError.render }
+        let saved = try PhotoSource.encode(graded, type: .png)
+        let reopened = try PhotoSource(saved).decode(preview: false)
+        guard reopened.width == graded.width, reopened.height == graded.height else { throw PhotoError.size }
         for type in [UTType.jpeg, .png] {
             let encoded = try src.export(shift: -20, ev: 0.3, type: type, green: 25, blue: 45)
             let back = try PhotoSource(encoded).decode(preview: false)

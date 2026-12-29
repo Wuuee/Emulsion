@@ -229,7 +229,11 @@ extension Studio {
         let soft = frame(Grade(contrast: 0.5, protection: 1))
         let values = (0..<256).map { soft[$0*4] }
         precondition(zip(values, values.dropFirst()).allSatisfy { $0.0 <= $0.1 })
-        precondition((0..<256).allSatisfy { soft[$0*4] == soft[$0*4+1] && soft[$0*4] == soft[$0*4+2] })
+        for i in 0..<256 {
+            let p = i * 4
+            precondition(soft[p] == soft[p+1])
+            precondition(soft[p] == soft[p+2])
+        }
         let clipped = (0..<256).filter { hard[$0*4] == 255 }
         precondition(clipped.count > 10 && Set(clipped.map { soft[$0*4] }).count >= 4)
         let plain = frame(Grade())

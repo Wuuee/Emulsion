@@ -16,6 +16,13 @@ private struct Settings: Equatable, Codable {
     var ev = 0.0
     var grade = Grade()
     var revision = 0
+    var valid: Bool {
+        let channels = [grade.grain, grade.protection, grade.halation]
+        return abs(shift) <= 50 && abs(green) <= 30 && abs(blue) <= 50 && abs(ev) <= 2
+            && abs(grade.contrast) <= 0.5 && abs(grade.saturation) <= 1
+            && hypot(grade.x,grade.y) <= 1.000001
+            && channels.allSatisfy { (0.0...1.0).contains($0 ?? 0) }
+    }
     func matches(_ other: Settings) -> Bool {
         var copy = other
         copy.revision = revision
@@ -234,11 +241,13 @@ struct ContentView: View {
 
     private var saved: Settings? {
         if let data = recipe.data(using: .utf8), let saved = try? JSONDecoder().decode(Settings.self, from: data) {
-            return saved
+            return saved.valid ? saved : nil
         }
-        let v = recipe.split(separator: ",").compactMap { Double($0) }
-        guard [2,4].contains(v.count), abs(v[0]) <= 50, abs(v[1]) <= 2 else { return nil }
-        return Settings(shift: v[0], green: v.count == 4 ? v[2] : 0, blue: v.count == 4 ? v[3] : 0, ev: v[1])
+        let parts = recipe.split(separator: ",", omittingEmptySubsequences: false)
+        let v = parts.compactMap { Double($0) }
+        guard [2,4].contains(v.count), v.count == parts.count else { return nil }
+        let old = Settings(shift: v[0], green: v.count == 4 ? v[2] : 0, blue: v.count == 4 ? v[3] : 0, ev: v[1])
+        return old.valid ? old : nil
     }
 
     private var preview: some View {
@@ -399,8 +408,9 @@ struct ContentView: View {
         })
     }
 
-    private func save(_ frame: CGImage, as type: UTType) {
-        let photo = sourcePhoto, params = settings
+    private func save(_ frame: CGImage, as type: UTType, previewOnly: Bool = false) {
+        guard saving == nil, output != nil, completed == settings else { return }
+        let photo = previewOnly ? nil : sourcePhoto, params = settings
         format = type
         message = ""
         saving = Task {
@@ -421,55 +431,67 @@ struct ContentView: View {
         }
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 17) {
+    private func toolbar(width: CGFloat) -> some View {
+        HStack(spacing: width < 540 ? 0 : 8) {
             PhotosPicker(selection: $selection, matching: .images) {
-                Label("Open", systemImage: "photo.on.rectangle")
+                Label("Open", systemImage: "photo.on.rectangle").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             Button { history.undo() } label: {
                 Image(systemName: "arrow.uturn.backward")
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.disabled(!history.canUndo).accessibilityLabel("Undo")
                 .keyboardShortcut("z", modifiers: .command)
             Button { history.redo() } label: {
                 Image(systemName: "arrow.uturn.forward")
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.disabled(!history.canRedo).accessibilityLabel("Redo")
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             Spacer()
-            if completed != settings { ProgressView().controlSize(.small) }
+            if completed != settings && width >= 540 { ProgressView().controlSize(.small) }
             Button { original.toggle() } label: {
                 Image(systemName: "rectangle.lefthalf.inset.filled").foregroundStyle(original ? accent : .white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Compare original")
             Button { strip.toggle() } label: {
                 Image(systemName: "film").foregroundStyle(strip ? accent : .white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Show or hide looks")
             Button { panel.toggle() } label: {
                 Image(systemName: "slider.horizontal.3").foregroundStyle(panel ? accent : .white)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Show or hide adjustments")
             Menu {
                 if let result = output {
                     let w = sourcePhoto?.width ?? result.width
                     let h = sourcePhoto?.height ?? result.height
+                    if sourcePhoto != nil {
+                        Button("Save preview PNG · \(result.width) × \(result.height)") {
+                            save(result, as: .png, previewOnly: true)
+                        }
+                    }
                     Section("Full size · \(w) × \(h) · sRGB") {
                         Button("Save JPEG") { save(result, as: .jpeg) }
                         Button("Save PNG") { save(result, as: .png) }
                     }
+                    .disabled(w > 50_000_000 / h)
+                    if w > 50_000_000 / h { Text("Over 50 MP · preview only") }
                     let image = Image(decorative: result, scale: 1)
                     ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) { Text("Share preview") }
                 }
             } label: {
-                Text("Save").font(.subheadline.bold()).padding(.horizontal, 14).padding(.vertical, 6)
+                Text("Save").font(.subheadline.bold()).padding(.horizontal, width < 540 ? 6 : 14).padding(.vertical, 6)
                     .background(accent, in: Capsule())
             }.disabled(original || completed != settings || output == nil)
         }
         .labelStyle(.iconOnly).foregroundStyle(.white)
-        .padding(.horizontal, 16).frame(height: 46)
+        .padding(.horizontal, width < 540 ? 2 : 16).frame(height: 46)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                toolbar.overlay {
-                    if geo.size.width > 620 {
+                toolbar(width: geo.size.width).overlay {
+                    if geo.size.width > 740 {
                         Text("Emulsion").font(.subheadline.weight(.semibold)).allowsHitTesting(false)
                     }
                 }
@@ -504,7 +526,7 @@ struct ContentView: View {
         .overlay {
             if saving != nil || importing {
                 VStack(spacing: 12) {
-                    ProgressView(importing ? "Opening photo…" : "Rendering full size…")
+                    ProgressView(importing ? "Opening photo…" : "Preparing export…")
                     if saving != nil { Button("Cancel") { saving?.cancel() } }
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
@@ -524,7 +546,7 @@ struct ContentView: View {
             }
             let result = await withTaskCancellationHandler(operation: { await job.value },
                                                            onCancel: { job.cancel() })
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, settings == params else { return }
             output = result; completed = params
             #if targetEnvironment(simulator)
             if let result, params == Settings(), ProcessInfo.processInfo.arguments.contains("--smoke-test") {
@@ -555,14 +577,15 @@ struct ContentView: View {
                 }
             }
             #endif
-            if result == nil { message = "Preview unavailable." }
+            if result == nil { message = "Preview unavailable. Try a smaller photo or reset the adjustments." }
         }
         .task(id: selection) {
             guard let item = selection else { return }
             importing = true
-            defer { importing = false }
+            defer { importing = false; if selection == item { selection = nil } }
             do {
                 guard let bytes = try await item.loadTransferable(type: Data.self) else { throw PhotoError.decode }
+                try Task.checkCancellation()
                 let (photo, frame) = try await Task.detached(priority: .userInitiated) {
                     let source = try PhotoSource(bytes)
                     return (source, try source.decode(preview: true))
