@@ -2,6 +2,15 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 
+#if targetEnvironment(simulator)
+func smokeStage(_ stage: String) {
+    if ProcessInfo.processInfo.arguments.contains("--smoke-test") {
+        print("Smoke: \(stage)")
+        try? stage.write(to: URL.temporaryDirectory.appendingPathComponent("smoke-stage"), atomically: true, encoding: .utf8)
+    }
+}
+#endif
+
 struct Workspace: View {
     @AppStorage(AppLanguage.key) private var lang = AppLanguage.system
     @State private var projects: [PhotoProject] = []
@@ -93,7 +102,7 @@ struct Workspace: View {
         do {
             #if targetEnvironment(simulator)
             let smoke = ProcessInfo.processInfo.arguments.contains("--smoke-test")
-            if smoke { try? FileManager.default.removeItem(at: disk.root) }
+            if smoke && !ProcessInfo.processInfo.arguments.contains("--reopen-test") { try? FileManager.default.removeItem(at: disk.root) }
             #endif
             let loaded = try await Task.detached { [disk] in try disk.list() }.value
             projects = loaded.0
@@ -103,7 +112,8 @@ struct Workspace: View {
         ready = true
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--smoke-test") {
-            await smokeLibrary()
+            let flags = ProcessInfo.processInfo.arguments
+            if !flags.contains("--empty-test") && !flags.contains("--reopen-test") { await smokeLibrary() }
         }
         #endif
     }
@@ -288,13 +298,16 @@ struct Workspace: View {
     #if targetEnvironment(simulator)
     private func smokeLibrary() async {
         do {
+            smokeStage("empty project library")
             let uiTest = ProcessInfo.processInfo.arguments.contains("--interaction-test")
             if !uiTest {
                 try await Task.sleep(nanoseconds: 600_000_000)
                 try captureWorkspace("empty.png")
             }
             let data = try PhotoSource.encode(ContentView.fixture()!, type: .png)
+            smokeStage("test project files")
             if !uiTest { try ProjectDisk.verify(data) }
+            smokeStage("insert fixture")
             let item = try disk.create(data)
             upsert(item.record)
             if uiTest { return }
@@ -305,6 +318,7 @@ struct Workspace: View {
             try captureWorkspace("settings.png")
             showSettings = false
             try await Task.sleep(nanoseconds: 650_000_000)
+            smokeStage("load the editor")
             open { [disk] in try disk.open(item.id) }
         } catch { fatalError("Library test failed: \(error)") }
     }

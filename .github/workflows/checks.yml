@@ -41,9 +41,11 @@ jobs:
       - name: Build and launch the native iPad simulator app
         run: bash simulator.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ipad-preview
           path: |
+            failure.png
             empty.png
             projects.png
             settings.png
@@ -62,6 +64,15 @@ jobs:
             film-report.txt
           if-no-files-found: error
           retention-days: 14
+      - name: Exercise project, language and editor controls with XCUITest
+        run: bash interactions.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ipad-interactions
+          path: interactions/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Package shared Swift Playground sources
         run: git archive --format=zip --output=Emulsion.zip HEAD Emulsion.swiftpm
       - uses: actions/upload-artifact@v4

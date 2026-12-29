@@ -15,10 +15,10 @@
    productRefGroup = E00000000000000000000004;
    projectDirPath = "";
    projectRoot = "";
-   targets = (E00000000000000000000005);
+   targets = (E00000000000000000000005, E00000000000000000000070);
   };
-  E00000000000000000000003 = { isa = PBXGroup; children = (E00000000000000000000006, E00000000000000000000004); sourceTree = "<group>"; };
-  E00000000000000000000004 = { isa = PBXGroup; children = (E00000000000000000000007); name = Products; sourceTree = "<group>"; };
+  E00000000000000000000003 = { isa = PBXGroup; children = (E00000000000000000000006, E00000000000000000000080, E00000000000000000000004); sourceTree = "<group>"; };
+  E00000000000000000000004 = { isa = PBXGroup; children = (E00000000000000000000007, E00000000000000000000074); name = Products; sourceTree = "<group>"; };
   E00000000000000000000006 = { isa = PBXGroup; children = (E00000000000000000000020, E00000000000000000000021, E00000000000000000000022, E00000000000000000000023, E00000000000000000000024, E00000000000000000000025, E00000000000000000000026, E00000000000000000000050, E00000000000000000000051, E00000000000000000000052, E00000000000000000000053, E00000000000000000000054); path = Emulsion.swiftpm; sourceTree = "<group>"; };
   E00000000000000000000007 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = Emulsion.app; sourceTree = BUILT_PRODUCTS_DIR; };
   E00000000000000000000020 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
@@ -88,6 +88,54 @@
     SWIFT_COMPILATION_MODE = wholemodule;
    };
   };
+  E00000000000000000000070 = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = E00000000000000000000071;
+   buildPhases = (E00000000000000000000075, E00000000000000000000076, E00000000000000000000077);
+   buildRules = ();
+   dependencies = (E00000000000000000000078);
+   name = EmulsionUITests;
+   productName = EmulsionUITests;
+   productReference = E00000000000000000000074;
+   productType = "com.apple.product-type.bundle.ui-testing";
+  };
+  E00000000000000000000071 = { isa = XCConfigurationList; buildConfigurations = (E00000000000000000000072, E00000000000000000000073); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  E00000000000000000000072 = {
+   isa = XCBuildConfiguration;
+   name = Debug;
+   buildSettings = {
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    PRODUCT_BUNDLE_IDENTIFIER = com.wuuee.emulsion.prototype.uitests;
+    PRODUCT_NAME = EmulsionUITests;
+    TARGETED_DEVICE_FAMILY = 2;
+    TEST_TARGET_NAME = Emulsion;
+    SUPPORTS_MACCATALYST = NO;
+    ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+   };
+  };
+  E00000000000000000000073 = {
+   isa = XCBuildConfiguration;
+   name = Release;
+   buildSettings = {
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    PRODUCT_BUNDLE_IDENTIFIER = com.wuuee.emulsion.prototype.uitests;
+    PRODUCT_NAME = EmulsionUITests;
+    TARGETED_DEVICE_FAMILY = 2;
+    TEST_TARGET_NAME = Emulsion;
+    SUPPORTS_MACCATALYST = NO;
+    ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+   };
+  };
+  E00000000000000000000074 = { isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = EmulsionUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+  E00000000000000000000075 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (E00000000000000000000081); runOnlyForDeploymentPostprocessing = 0; };
+  E00000000000000000000076 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  E00000000000000000000077 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  E00000000000000000000078 = { isa = PBXTargetDependency; target = E00000000000000000000005; targetProxy = E00000000000000000000079; };
+  E00000000000000000000079 = { isa = PBXContainerItemProxy; containerPortal = E00000000000000000000001; proxyType = 1; remoteGlobalIDString = E00000000000000000000005; remoteInfo = Emulsion; };
+  E00000000000000000000080 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EmulsionUITests/EditorInteractionTests.swift"; sourceTree = "<group>"; };
+  E00000000000000000000081 = { isa = PBXBuildFile; fileRef = E00000000000000000000080; };
   E00000000000000000000008 = { isa = XCConfigurationList; buildConfigurations = (E00000000000000000000042, E00000000000000000000043); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
   E00000000000000000000042 = {
    isa = XCBuildConfiguration;

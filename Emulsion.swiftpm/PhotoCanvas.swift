@@ -54,6 +54,7 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.showsHorizontalScrollIndicator = false
         scroll.showsVerticalScrollIndicator = false
+        scroll.isAccessibilityElement = true
         scroll.accessibilityIdentifier = "photo.viewport"
         addSubview(scroll)
         scroll.addSubview(canvas)

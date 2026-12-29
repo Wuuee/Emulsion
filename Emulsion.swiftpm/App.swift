@@ -370,6 +370,7 @@ struct ContentView: View {
 
     private func exerciseEditor(_ frame: CGImage) async {
         let pixels = frame.dataProvider!.data! as Data
+        smokeStage("editor replay step \(smokeStep)")
         switch smokeStep {
         case 1:
             precondition(history.canUndo && settings.grade.grain != nil)
@@ -404,6 +405,7 @@ struct ContentView: View {
             // Exercise the same hooks as Slider, without waiting for each frame.
             Task { @MainActor in
                 let base = draftCount
+                smokeStage("slider drafts")
                 editing(true)
                 for i in 1...80 {
                     var value = settings
@@ -951,6 +953,7 @@ struct ContentView: View {
             if let result, smokeStep > 0 { await exerciseEditor(result); return }
             if let result, params == .initial, ProcessInfo.processInfo.arguments.contains("--smoke-test"),
                !ProcessInfo.processInfo.arguments.contains("--interaction-test") {
+                smokeStage("preview pixel checks")
                 guard Self.verifyPreview(result) else {
                     message = "Preview failed reference check."
                     return
@@ -960,10 +963,12 @@ struct ContentView: View {
                 precondition(ramp[64] == 0.5 && ramp[255] < 1)
                 let old = Data(#"{"contrast":0,"saturation":0,"x":0,"y":0}"#.utf8)
                 precondition((try? JSONDecoder().decode(Grade.self, from: old)) == Grade())
+                smokeStage("finish, history and export checks")
                 let stats = Studio.verifyFinish()
                 EditHistory.verify(source)
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
+                smokeStage("wait for strip")
                 for _ in 0..<150 {
                     if thumbs.count == FilmStock.allCases.count { break }
                     try? await Task.sleep(nanoseconds: 100_000_000)
@@ -977,6 +982,7 @@ struct ContentView: View {
                     try? await Task.sleep(nanoseconds: 100_000_000)
                 }
                 precondition(FileManager.default.fileExists(atPath: captured.path))
+                smokeStage("film detail")
                 inspectStock = .portra
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 captureEditor("curves.png", wide: false)
@@ -985,6 +991,7 @@ struct ContentView: View {
                 inspectWideLayout = true
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 captureEditor("wide.png", wide: true)
+                smokeStage("divider interactions")
                 splitView = true
                 try? await Task.sleep(nanoseconds: 600_000_000)
                 captureEditor("split.png", wide: true)
@@ -996,6 +1003,7 @@ struct ContentView: View {
                 let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first!
                 let view = canvas(in: scene.windows.first(where: { $0.isKeyWindow })!)!
                 view.verifyInteraction()
+                smokeStage("four-film comparison")
                 splitView = false
                 openComparison()
                 for _ in 0..<240 {

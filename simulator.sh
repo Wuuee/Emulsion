@@ -22,22 +22,39 @@ container=$(xcrun simctl get_app_container "$device" "$bundle" data)
 for name in projects.png settings.png empty.png split.png preview-ready portrait-ready film-ready wide.png comparison.png curves.png mono.png finish.png stocks.png film.rgb print.rgb neutral.png; do
   rm -f "$container/tmp/$name"
 done
-xcrun simctl launch "$device" "$bundle" --smoke-test -preferences.interfaceLanguage simplified
+diagnostics() {
+  code=$?
+  if [ "$code" -ne 0 ]; then
+    xcrun simctl io "$device" screenshot failure.png || true
+    for name in empty projects settings wide split comparison; do
+      if test -s "$container/tmp/$name.png"; then cp "$container/tmp/$name.png" "$name.png"; fi
+    done
+    if test -s "$container/tmp/smoke-stage"; then cat "$container/tmp/smoke-stage"; fi
+    if test -s "$RUNNER_TEMP/emulsion-console.log"; then tail -n 35 "$RUNNER_TEMP/emulsion-console.log"; fi
+    xcrun simctl spawn "$device" log show --style compact --last 4m --predicate 'process == "Emulsion" AND (messageType == error OR messageType == fault)' | tail -n 15 || true
+  fi
+}
+trap diagnostics EXIT
+cp tests/print-oracle.rgb print-oracle.rgb
+echo "$device" > "$RUNNER_TEMP/ipad-udid"
+xcrun simctl launch --console "$device" "$bundle" --smoke-test -preferences.interfaceLanguage simplified > "$RUNNER_TEMP/emulsion-console.log" 2>&1 &
+app_process=$!
 for i in {1..180}; do
-  if test -f "$container/tmp/preview-ready"; then
+  if ! kill -0 "$app_process" 2>/dev/null; then echo "Test app exited early"; exit 1; fi
+  if test -s "$container/tmp/preview-ready"; then
     grep -F "History + pixel replay + JPEG + PNG verified." "$container/tmp/preview-ready"
     sleep 1
     xcrun simctl io "$device" screenshot preview.png
     touch "$container/tmp/portrait-ready"
     for n in {1..150}; do
       if test -s "$container/tmp/film-ready"; then break; fi
+      if ! kill -0 "$app_process" 2>/dev/null; then echo "Editor exited early"; exit 1; fi
       sleep 1
     done
     grep -F "Stock selection, preserved edits and undo verified." "$container/tmp/film-ready"
     for item in empty projects settings split; do
       cp "$container/tmp/$item.png" "$item.png"
     done
-    cp tests/print-oracle.rgb print-oracle.rgb
     cp "$container/tmp/film.rgb" film.rgb
     cp "$container/tmp/print.rgb" print.rgb
     cp "$container/tmp/neutral.png" neutral.png
@@ -49,6 +66,8 @@ for i in {1..180}; do
     cp "$container/tmp/wide.png" landscape.png
     cp "$container/tmp/finish.png" finish.png
     echo "Editor apply, undo, redo and PNG replay passed"
+    xcrun simctl terminate "$device" "$bundle" || true
+    wait "$app_process" || true
     exit 0
   fi
   sleep 1
