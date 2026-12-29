@@ -112,20 +112,27 @@ extension PhotoSource {
         let saved = try PhotoSource.encode(graded, type: .png)
         let reopened = try PhotoSource(saved).decode(preview: false)
         guard reopened.width == graded.width, reopened.height == graded.height else { throw PhotoError.size }
-        for type in [UTType.jpeg, .png] {
-            let encoded = try src.export(shift: -20, ev: 0.3, type: type, green: 25, blue: 45)
-            let back = try PhotoSource(encoded).decode(preview: false)
-            guard back.width == 600, back.height == 1200,
-                  let file = CGImageSourceCreateWithData(encoded as CFData, nil),
-                  let properties = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
-                  properties[kCGImagePropertyGPSDictionary] == nil,
-                  let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
-                  let patch = back.cropping(to: CGRect(x: 100,y: 100,width: 1,height: 1))
-            else { throw PhotoError.decode }
-            pixel.draw(patch, in: CGRect(x: 0,y: 0,width: 1,height: 1))
-            let rgb = pixel.data!.assumingMemoryBound(to: UInt8.self)
-            for (i,v) in [173,134,69].enumerated() where abs(Int(rgb[i])-v) > 6 { throw PhotoError.render }
+        let expected: [(FilmStock?, [Int])] = [
+            (nil, [173, 134, 69]), (.portra, [172, 81, 36]), (.ektar, [185, 79, 36]),
+            (.pro400h, [169, 83, 34]), (.hp5, [109, 109, 109])
+        ]
+        for (stock, values) in expected {
+            for type in [UTType.jpeg, .png] {
+                let encoded = try src.export(shift: -20, ev: stock == nil ? 0.3 : 0, type: type,
+                                             green: 25, blue: 45, grade: Grade(stock: stock))
+                let back = try PhotoSource(encoded).decode(preview: false)
+                guard back.width == 600, back.height == 1200,
+                      let file = CGImageSourceCreateWithData(encoded as CFData, nil),
+                      let properties = CGImageSourceCopyPropertiesAtIndex(file, 0, nil) as? [CFString: Any],
+                      properties[kCGImagePropertyGPSDictionary] == nil,
+                      let pixel = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue),
+                      let patch = back.cropping(to: CGRect(x: 100,y: 100,width: 1,height: 1))
+                else { throw PhotoError.decode }
+                pixel.draw(patch, in: CGRect(x: 0,y: 0,width: 1,height: 1))
+                let rgb = pixel.data!.assumingMemoryBound(to: UInt8.self)
+                for (i,v) in values.enumerated() where abs(Int(rgb[i])-v) > 6 { throw PhotoError.render }
+            }
         }
     }
 }

@@ -2,10 +2,44 @@
 from time import perf_counter
 from statistics import median
 import json
+from pathlib import Path
 import numpy as np
 from probe import ROOT, weights
 
-STOCKS = ("kodak_portra_400", "kodak_gold_200", "kodak_vision3_500t", "studio")
+DATA = Path(__file__).resolve().parent / "Emulsion.swiftpm" / "FilmData"
+FILMS = {"kodak_portra_400": "Kodak Portra 400", "kodak_ektar_100": "Kodak Ektar 100",
+         "fujifilm_pro_400h": "Fujifilm Pro 400H", "ilford_hp5_plus_400": "ILFORD HP5 Plus"}
+STOCKS = (*FILMS, "studio")
+
+
+def profile(stock):
+    p = json.loads((DATA / (stock + ".json")).read_text(encoding="utf-8"))
+    assert p["stock"] == stock and p["nm"] == [380, 780, 81] and p["logH"] == [-3, 4, 256]
+    mono = stock == "ilford_hp5_plus_400"
+    sens = np.array(p["sensitivity"]) if mono else 10.0 ** np.array(p["logSensitivity"])
+    d = np.array(p["density"])
+    assert sens.shape == (81, 1 if mono else 3) and d.shape == (256, sens.shape[1])
+    assert np.isfinite(sens).all() and np.isfinite(d).all() and (sens >= 0).all()
+    assert (sens.sum(axis=0) > 0).all() and (d[110] > d[0]).all()
+    # Share one characteristic and one exposure among the three output channels for HP5.
+    if mono:
+        sens, d = (np.repeat(a, 3, axis=1) for a in (sens, d))
+    return sens, np.maximum.accumulate(d, axis=0)
+
+
+def positive(exposure, density, mono):
+    """Direct evaluation independent of the Swift square-root-spaced lookup."""
+    axis = np.linspace(-3, 4, len(density))
+    x = np.log10(np.maximum(exposure, 1e-8) / .18)
+    def read(point):
+        return np.stack([np.interp(point[..., i], axis, density[:, i]) for i in range(3)], axis=-1)
+    slope = 1.54 if mono else np.array([1.76, 1.87, 1.57])
+    mid = read(np.zeros(3)) - density[0]
+    delta = read(x) - density[0]
+    linear = .003 + .177 * np.expm1(np.log(10.) * slope * delta) / np.expm1(np.log(10.) * slope * mid)
+    v = np.where(linear <= .0031308, 12.92 * linear, 1.055 * linear ** (1/2.4) - .055)
+    # Zero user roll-off still includes the stock-to-display shoulder.
+    return np.where(v <= .91, v, 1 - .09**2 / (.09 + np.maximum(0., v - .91)))
 
 
 def model(stock, shift=0, green=0, blue=0):
@@ -13,8 +47,11 @@ def model(stock, shift=0, green=0, blue=0):
     def gaussian(centers, width):
         return np.exp(-0.5*((wl - centers)/width)**2)
     # Partition of unity makes neutral RGB a flat spectrum.
-    basis = gaussian([620, 535, 450], 42)
+    basis = gaussian([620, 535, 430], 26) if stock in FILMS else gaussian([620, 535, 450], 42)
     basis /= basis.sum(axis=1, keepdims=True)
+    if stock in FILMS:
+        sens, d = profile(stock)
+        return basis, weights(sens, 1), lambda e: positive(e, d, stock == "ilford_hp5_plus_400")
     if stock == "studio":
         sens = gaussian([620 + shift, 535 + green, 450 + blue], 29)
         def curve(x):

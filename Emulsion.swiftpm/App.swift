@@ -16,6 +16,23 @@ private struct Settings: Equatable, Codable {
     var ev = 0.0
     var grade = Grade()
     var revision = 0
+    static let initial = Settings(grade: Grade(stock: .portra))
+
+    func choosing(_ film: FilmStock?) -> Settings {
+        var copy = self
+        copy.grade.stock = film
+        return copy
+    }
+
+    // Every tile uses the same finish and input as the preview, with only the stock varied.
+    var comparison: Settings {
+        var value = choosing(nil)
+        value.shift = 0
+        value.green = 0
+        value.blue = 0
+        return value
+    }
+
     var valid: Bool {
         let channels = [grade.grain, grade.protection, grade.halation]
         return abs(shift) <= 50 && abs(green) <= 30 && abs(blue) <= 50 && abs(ev) <= 2
@@ -35,7 +52,7 @@ private struct Settings: Equatable, Codable {
 
 // Keep only parameters, never imported pixels. One continuous edit is one step.
 private struct EditHistory {
-    private(set) var current = Settings()
+    private(set) var current = Settings.initial
     private var past: [Settings] = []
     private var future: [Settings] = []
     private var start: Settings?
@@ -93,6 +110,27 @@ private struct EditHistory {
     static func verify(_ image: CGImage) {
         var h = EditHistory()
         let initial = h.current
+        precondition(initial.grade.stock == .portra)
+        var test = initial
+        test.ev = -0.67
+        test.grade = Grade(contrast: 0.11, saturation: 0.23, x: -0.35, y: 0.1,
+                           protection: 0.3, grain: 0.29, halation: 0.45, stock: .ektar)
+        h.apply(test)
+        h.apply(test.choosing(.hp5))
+        let mono = h.current
+        precondition(mono.choosing(.ektar) == test)
+        let json = try! JSONEncoder().encode(mono)
+        let decoded = try! JSONDecoder().decode(Settings.self, from: json)
+        precondition(decoded == mono && decoded.valid)
+        let bytesMono = mono.render(image)!.dataProvider!.data! as Data
+        for i in stride(from: 0, to: bytesMono.count, by: 4) {
+            precondition(bytesMono[i] == bytesMono[i+1] && bytesMono[i] == bytesMono[i+2])
+        }
+        h.undo()
+        precondition(h.current == test)
+        h.redo()
+        precondition(h.current == mono)
+        h = EditHistory()
         let look = Settings(shift: 25, ev: 0.25, revision: 99)
         h.apply(look)
         let first = h.current
@@ -198,19 +236,53 @@ struct ContentView: View {
     }
 
     #if targetEnvironment(simulator)
-    // Values sampled at the red wall in preview.py using the synthetic model.
+    // Native preview, independent numerical checks and a four-stock sample for review.
     private static func verifyPreview(_ first: CGImage) -> Bool {
         guard let source = sample() else { return false }
         let cases: [(Double, Double, [Int])] = [
             (0, 0, [169, 95, 48]), (-50, 0, [132, 95, 48]), (50, 1, [235, 133, 62])
         ]
         for (shift, ev, expected) in cases {
-            let candidate = shift == 0 ? first : Studio.render(source, shift: shift, ev: ev)
+            let candidate = Studio.render(source, shift: shift, ev: ev)
             guard let frame = candidate, frame.width == 768, frame.height == 432,
                   let data = frame.dataProvider?.data, let bytes = CFDataGetBytePtr(data) else { return false }
             let offset = 160 * frame.bytesPerRow + 30 * 4
             for c in 0..<3 where abs(Int(bytes[offset+c]) - expected[c]) > 1 { return false }
         }
+        let stocks: [(FilmStock, [Int])] = [
+            (.portra, [172, 81, 36]), (.ektar, [185, 79, 36]),
+            (.pro400h, [169, 83, 34]), (.hp5, [109, 109, 109])
+        ]
+        var frames = [CGImage]()
+        for (stock, rgb) in stocks {
+            let candidate = stock == .portra ? first : Settings.initial.choosing(stock).render(source)
+            guard let frame = candidate, let raw = frame.dataProvider?.data,
+                  let bytes = CFDataGetBytePtr(raw) else { return false }
+            let offset = 160 * frame.bytesPerRow + 30 * 4
+            for c in 0..<3 where abs(Int(bytes[offset+c]) - rgb[c]) > 1 { return false }
+            frames.append(frame)
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let size = CGSize(width: 1596, height: 1034)
+        let sheet = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            UIColor(white: 0.065, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            for i in frames.indices {
+                let film = stocks[i].0
+                let x = CGFloat(20 + 788*(i%2)), y = CGFloat(20 + 507*(i/2))
+                UIImage(cgImage: frames[i]).draw(in: CGRect(x: x, y: y, width: 768, height: 432))
+                let name = "\(film.maker) \(film.name)   ·   ISO \(film.iso)   ·   0 EV"
+                name.draw(at: CGPoint(x: x+2, y: y+442), withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 23, weight: .medium), .foregroundColor: UIColor.white])
+            }
+        }
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+        do {
+            try sheet.pngData()!.write(to: tmp.appendingPathComponent("stocks.png"), options: .atomic)
+            try Studio.exportFilmChecks(to: tmp.appendingPathComponent("film.rgb"))
+        } catch { return false }
         return true
     }
     #endif
@@ -229,7 +301,8 @@ struct ContentView: View {
     @State private var panel = true
     @State private var strip = true
     @State private var showSpectrum = false
-    @State private var thumbs: [CGImage] = []
+    @State private var thumbs: [FilmStock: CGImage] = [:]
+    @State private var inspectStock: FilmStock?
     @GestureState private var holding = false
     @State private var zoomed = false
     #if targetEnvironment(simulator)
@@ -245,7 +318,7 @@ struct ContentView: View {
             smokeStep = 2
             history.undo()
         case 2:
-            precondition(settings == Settings() && pixels != smokePixels && history.canRedo)
+            precondition(settings == .initial && pixels != smokePixels && history.canRedo)
             smokeStep = 3
             history.redo()
         case 3:
@@ -256,6 +329,19 @@ struct ContentView: View {
                 try data.write(to: destination, options: .atomic)
             } catch { fatalError("Replay PNG failed: \(error)") }
             smokeStep = 4
+            chooseFilm(.hp5)
+        case 4:
+            precondition(settings.grade.stock == .hp5 && settings.ev == 0.5 && pixels != smokePixels)
+            for p in stride(from: 0, to: pixels.count, by: 4) {
+                precondition(pixels[p] == pixels[p+1] && pixels[p] == pixels[p+2])
+            }
+            smokeStep = 5
+            history.undo()
+        case 5:
+            precondition(settings.grade.stock == .ektar && pixels == smokePixels)
+            let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("film-ready")
+            try! "Stock selection, preserved edits and undo verified.".write(to: marker, atomically: true, encoding: .utf8)
+            smokeStep = 6
         default: break
         }
     }
@@ -301,32 +387,58 @@ struct ContentView: View {
         }.clipped()
     }
 
+    private func chooseFilm(_ film: FilmStock) {
+        guard film.profile != nil else {
+            message = "The \(film.name) profile is missing or invalid. Reinstall the complete app."
+            return
+        }
+        apply(settings.choosing(film))
+    }
+
+    private func stockTile(_ film: FilmStock) -> some View {
+        let selected = settings.grade.stock == film
+        return Button { chooseFilm(film) } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    Color.gray.opacity(0.16)
+                    if let frame = thumbs[film] {
+                        Image(decorative: frame, scale: 1).resizable().scaledToFill()
+                    } else if film.profile == nil {
+                        Image(systemName: "exclamationmark.triangle")
+                    }
+                }.frame(width: 118, height: 62).clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? accent : .clear, lineWidth: 2.5))
+                Text(film.name).font(.subheadline.weight(.semibold)).foregroundStyle(selected ? accent : .white)
+                Text("\(film.maker) · ISO \(film.iso)").font(.caption2).foregroundStyle(.secondary)
+            }.frame(width: 118).lineLimit(1).minimumScaleFactor(0.72)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(film.maker) \(film.name), ISO \(film.iso), \(film.mono ? "black and white" : "color")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private var filmstrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 7) {
-                ForEach(Self.looks.indices, id: \.self) { i in
-                    let look = Self.looks[i]
-                    let selected = settings.matches(look.1)
-                    Button { apply(look.1) } label: {
-                        VStack(spacing: 4) {
-                            ZStack {
-                                Color.gray.opacity(0.15)
-                                if thumbs.indices.contains(i) {
-                                    Image(decorative: thumbs[i], scale: 1).resizable().scaledToFill()
-                                }
-                            }.frame(width: 80, height: 54).clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 7))
-                                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(selected ? accent : .clear, lineWidth: 2))
-                            Text(look.0).font(.caption2.weight(.medium)).foregroundStyle(selected ? accent : .white)
-                        }
-                    }.buttonStyle(.plain)
+        GeometryReader { proxy in
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(FilmStock.allCases) { film in stockTile(film).id(film) }
+                    }.padding(.horizontal, 12)
+                        .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
                 }
-            }.padding(9).frame(minWidth: 0, alignment: .center)
-        }.frame(maxWidth: 710).frame(height: 96).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .task(id: settings.revision) {
-            thumbs = []
+                .onChange(of: settings.grade.stock, initial: true) { _, value in
+                    if let value { reader.scrollTo(value, anchor: .center) }
+                }
+            }
+        }
+        .frame(maxWidth: 532).frame(height: 122)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .task(id: settings.comparison) {
+            let params = settings.comparison
             guard let source = input else { return }
-            let ratio = 144 / CGFloat(max(source.width, source.height))
+            do { try await Task.sleep(nanoseconds: 130_000_000) } catch { return }
+            let ratio = 240 / CGFloat(max(source.width, source.height))
             let size = CGSize(width: max(1, CGFloat(source.width)*ratio), height: max(1, CGFloat(source.height)*ratio))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
@@ -334,10 +446,35 @@ struct ContentView: View {
                 UIImage(cgImage: source).draw(in: CGRect(origin: .zero, size: size))
             }
             guard let image = small.cgImage else { return }
-            for (_, value) in Self.looks {
-                guard let frame = await Task.detached(operation: { value.render(image) }).value, !Task.isCancelled else { return }
-                thumbs.append(frame)
+            let job = Task.detached(priority: .utility) {
+                var result: [FilmStock: CGImage] = [:]
+                for film in FilmStock.allCases {
+                    if Task.isCancelled { break }
+                    result[film] = params.choosing(film).render(image)
+                }
+                return result
             }
+            let frames = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
+            if !Task.isCancelled, settings.comparison == params { thumbs = frames }
+        }
+    }
+
+    private var studioMenu: some View {
+        Menu {
+            if settings.grade.stock != nil {
+                Button("Switch to Studio · keep adjustments") { apply(settings.choosing(nil)) }
+            }
+            Section("Synthetic looks · replace adjustments") {
+                ForEach(Self.looks.indices, id: \.self) { i in
+                    let look = Self.looks[i]
+                    Button { apply(look.1) } label: {
+                        if settings.matches(look.1) { Label(look.0, systemImage: "checkmark") }
+                        else { Text(look.0) }
+                    }
+                }
+            }
+        } label: {
+            Label("Studio looks", systemImage: "slider.horizontal.3").font(.caption.weight(.medium))
         }
     }
 
@@ -362,9 +499,18 @@ struct ContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
-                    Text("Color Adjustments").font(.subheadline.bold())
+                    if let film = settings.grade.stock {
+                        Button { inspectStock = film } label: {
+                            HStack(spacing: 6) {
+                                Text(film.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                Image(systemName: "info.circle")
+                            }.frame(minHeight: 32)
+                        }.accessibilityLabel("View \(film.name) curves and source")
+                    } else {
+                        Text("Studio · synthetic").font(.subheadline.bold())
+                    }
                     Spacer()
-                    Button("Reset") { apply(Settings()) }.font(.caption)
+                    Button("Reset") { apply(Settings().choosing(settings.grade.stock)) }.font(.caption)
                 }
                 Divider()
                 let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
@@ -373,38 +519,55 @@ struct ContentView: View {
                         Label("Light", systemImage: "sun.max").font(.footnote.bold())
                         control("Exposure · EV", controls.ev, range: -2...2)
                         control("Contrast", controls.grade.contrast, range: -0.5...0.5)
-                        control("Saturation", controls.grade.saturation, range: -1...1)
+                        if settings.grade.stock != .hp5 {
+                            control("Saturation", controls.grade.saturation, range: -1...1)
+                        }
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
-                            Spacer()
-                            Button { var value = settings; value.grade.x = 0; value.grade.y = 0; apply(value) } label: {
-                                Image(systemName: "arrow.counterclockwise")
-                            }.accessibilityLabel("Reset balance")
+                    if settings.grade.stock == .hp5 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Black & white", systemImage: "circle.lefthalf.filled").font(.footnote.bold())
+                            Text("ILFOTEC HC 1+31 · 6½ min · 20 °C").font(.caption2)
+                            Text("Color adjustments are kept for color film.").font(.caption).foregroundStyle(.secondary)
                         }
-                        BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
+                                Spacer()
+                                Button { var value = settings; value.grade.x = 0; value.grade.y = 0; apply(value) } label: {
+                                    Image(systemName: "arrow.counterclockwise")
+                                }.accessibilityLabel("Reset balance")
                             }
+                            BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
                         }
+                    }
+                }
                 Divider()
                 Label("Film finish", systemImage: "camera.filters").font(.footnote.bold())
                 control("Highlight roll-off", effect(\.protection), range: 0...1)
                 control("Grain", effect(\.grain), range: 0...1)
                 control("Halation", effect(\.halation), range: 0...1)
-                Text("Synthetic response · SDR / sRGB").font(.caption2).foregroundStyle(.secondary)
+                Text("Simulated finish · SDR / sRGB").font(.caption2).foregroundStyle(.secondary)
                 Divider()
-                DisclosureGroup(isExpanded: $showSpectrum) {
-                    Picker("Layer", selection: $layer) {
-                        Text("Red").tag(0)
-                        Text("Green").tag(1)
-                        Text("Blue").tag(2)
-                    }.pickerStyle(.segmented)
-                    Spectrum(peaks: peaks, layer: layer, value: peak, editing: editing).frame(height: 84)
-                    Text("Peak · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
-                    Slider(value: peak, in: peakRange, step: 1, onEditingChanged: editing).accessibilityLabel("Peak wavelength")
-                } label: {
-                    Label("Film Sensitivity", systemImage: "waveform.path").font(.footnote.bold())
+                if let film = settings.grade.stock {
+                    Button { inspectStock = film } label: {
+                        Label("Film curves & source", systemImage: "waveform.path").font(.footnote.bold())
+                    }.frame(minHeight: 32)
+                } else {
+                    DisclosureGroup(isExpanded: $showSpectrum) {
+                        Picker("Layer", selection: $layer) {
+                            Text("Red").tag(0)
+                            Text("Green").tag(1)
+                            Text("Blue").tag(2)
+                        }.pickerStyle(.segmented)
+                        Spectrum(peaks: peaks, layer: layer, value: peak, editing: editing).frame(height: 84)
+                        Text("Peak · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
+                        Slider(value: peak, in: peakRange, step: 1, onEditingChanged: editing).accessibilityLabel("Peak wavelength")
+                    } label: {
+                        Label("Studio Sensitivity", systemImage: "waveform.path").font(.footnote.bold())
+                    }
                 }
+                studioMenu.frame(minHeight: 32)
                 Divider()
                 HStack {
                     Button("Save recipe") {
@@ -483,7 +646,7 @@ struct ContentView: View {
             Button { strip.toggle() } label: {
                 Image(systemName: "film").foregroundStyle(strip ? accent : .white)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Show or hide looks")
+            }.accessibilityLabel("Show or hide film stocks")
             Button { panel.toggle() } label: {
                 Image(systemName: "slider.horizontal.3").foregroundStyle(panel ? accent : .white)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -546,7 +709,8 @@ struct ContentView: View {
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
         .tint(accent)
         .onChange(of: settings) { _, _ in original = false }
-        .onChange(of: settings.revision) { _, _ in zoomed = false }
+        .onChange(of: settings.revision) { _, _ in zoomed = false; thumbs = [:] }
+        .sheet(item: $inspectStock) { film in FilmInfo(film: film) }
         .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("OK") { message = "" }
         } message: { Text(message) }
@@ -578,7 +742,7 @@ struct ContentView: View {
             output = result; completed = params
             #if targetEnvironment(simulator)
             if let result, smokeStep > 0 { exerciseEditor(result); return }
-            if let result, params == Settings(), ProcessInfo.processInfo.arguments.contains("--smoke-test") {
+            if let result, params == .initial, ProcessInfo.processInfo.arguments.contains("--smoke-test") {
                 guard Self.verifyPreview(result) else {
                     message = "Preview failed reference check."
                     return
@@ -592,8 +756,18 @@ struct ContentView: View {
                 EditHistory.verify(source)
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
+                for _ in 0..<150 {
+                    if thumbs.count == FilmStock.allCases.count { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                precondition(thumbs.count == FilmStock.allCases.count)
                 try? "History + pixel replay + JPEG + PNG verified. \(stats) Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                let captured = marker.deletingLastPathComponent().appendingPathComponent("portrait-ready")
+                for _ in 0..<200 {
+                    if FileManager.default.fileExists(atPath: captured.path) { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                precondition(FileManager.default.fileExists(atPath: captured.path))
                 inspectWideLayout = true
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
@@ -607,10 +781,16 @@ struct ContentView: View {
                     try? capture.pngData()?.write(to: marker.deletingLastPathComponent().appendingPathComponent("wide.png"), options: .atomic)
                 }
                 smokeStep = 1
-                apply(Settings(ev: 0.5, grade: Grade(contrast: 0.2, protection: 0.85, grain: 0.55, halation: 0.75)))
+                apply(Settings(ev: 0.5, grade: Grade(contrast: 0.2, protection: 0.85, grain: 0.55, halation: 0.75, stock: .ektar)))
             }
             #endif
-            if result == nil { message = "Preview unavailable. Try a smaller photo or reset the adjustments." }
+            if result == nil {
+                if let film = settings.grade.stock, film.profile == nil {
+                    message = "Missing or invalid film profile. Reinstall the app or choose another stock."
+                } else {
+                    message = "Preview unavailable. Try a smaller photo or reset the adjustments."
+                }
+            }
         }
         .task(id: selection) {
             guard let item = selection else { return }

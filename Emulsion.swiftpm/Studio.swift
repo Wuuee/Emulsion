@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-// Synthetic, equal-energy illumination. No vendor profiles or assets.
+// A missing stock ID decodes to the original Studio model for old recipes.
 struct Grade: Equatable, Codable {
     var contrast = 0.0
     var saturation = 0.0
@@ -12,6 +12,7 @@ struct Grade: Equatable, Codable {
     var protection: Double?
     var grain: Double?
     var halation: Double?
+    var stock: FilmStock?
 
     var gains: [Double] {
         [x, -0.5*x + 0.866*y, -0.5*x - 0.866*y].map { exp2(0.65 * $0) }
@@ -148,9 +149,15 @@ enum Studio {
         context.fill(box)
         context.draw(source, in: box)
         let pixels = data.assumingMemoryBound(to: UInt8.self)
-        let m = projection(shift, green: green, blue: blue)
-        let protection = grade.protection ?? 0
-        let lut = table(ev, extended: protection > 0)
+        let profile = grade.stock?.profile
+        if grade.stock != nil && profile == nil { return nil }
+        let mono = profile?.mono ?? false
+        let m = profile?.projection ?? projection(shift, green: green, blue: blue)
+        let amount = grade.protection ?? 0
+        // Stock positives have a built-in display knee at 0.91. The control widens it.
+        let protection = profile == nil ? amount : (0.09 + 0.26 * amount) / 0.35
+        let tables = profile?.tables(ev: ev) ?? Array(repeating: table(ev, extended: amount > 0), count: 3)
+        let redCurve = tables[0], greenCurve = tables[1], blueCurve = tables[2]
         let maxLinear = protection > 0 ? 4.0 : 1.0
         let decode = (0...255).map { n -> Double in
             let v = Double(n) / 255
@@ -160,7 +167,7 @@ enum Studio {
         let grain = grade.grain ?? 0
         let glow = strength > 0 ? GlowField(pixels, w, h, decode, ev: ev) : nil
         if strength > 0 && glow == nil { return nil }
-        let gains = grade.gains
+        let gains = mono ? [1.0, 1.0, 1.0] : grade.gains
         let contributions = (0..<3).map { channel -> [SIMD3<Double>] in
             let coeff = SIMD3(m[0][channel], m[1][channel], m[2][channel])
             return decode.map { coeff * $0 }
@@ -170,7 +177,7 @@ enum Studio {
         let gainEV = exp2(ev)
         let contrast = 1.0 + grade.contrast
         let sat = 1.0 + grade.saturation
-        func encode(_ value: Double, _ texture: Double) -> UInt8 {
+        func encode(_ value: Double, _ texture: Double, _ lut: [Double]) -> UInt8 {
             let t = sqrt(max(0, min(maxLinear, value))) * 1024
             let i = min(lut.count - 2, Int(t))
             let v = lut[i] + (t - Double(i)) * (lut[i+1] - lut[i])
@@ -189,7 +196,8 @@ enum Studio {
                 if let glow {
                     let l = 0.2126*rgb.x + 0.7152*rgb.y + 0.0722*rgb.z
                     let spill = max(0,glow.light(x,y) - l * gainEV) * strength
-                    rgb += SIMD3<Double>(0.28,0.055,0.012) * spill
+                    let tint = mono ? SIMD3<Double>(repeating: 0.10) : SIMD3<Double>(0.28,0.055,0.012)
+                    rgb += tint * spill
                 }
                 let gray = 0.2126*rgb.x + 0.7152*rgb.y + 0.0722*rgb.z
                 let v = SIMD3<Double>(repeating: gray)
@@ -199,9 +207,10 @@ enum Studio {
                     let mid = min(1, sqrt(max(0, gray * gainEV)))
                     texture = noise(y*w+x) * grain * (4 + 80*mid*(1-mid))
                 }
-                pixels[p] = encode(color.x, texture)
-                pixels[p+1] = encode(color.y, texture)
-                pixels[p+2] = encode(color.z, texture)
+                let first = encode(mono ? rgb.x : color.x, texture, redCurve)
+                pixels[p] = first
+                pixels[p+1] = mono ? first : encode(color.y, texture, greenCurve)
+                pixels[p+2] = mono ? first : encode(color.z, texture, blueCurve)
             }
         }
         return context.makeImage()
@@ -210,6 +219,42 @@ enum Studio {
 
 #if targetEnvironment(simulator)
 extension Studio {
+    // One row removes orientation ambiguity. The CI oracle evaluates the actual bytes
+    // independently without the projected matrix or square-root lookup.
+    static func exportFilmChecks(to url: URL) throws {
+        let levels: [UInt8] = [0, 22, 47, 82, 119, 164, 213, 255]
+        let width = 256 + 512
+        let context = CGContext(data: nil, width: width, height: 1, bitsPerComponent: 8, bytesPerRow: 4 * width,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+        let buffer = context.data!.assumingMemoryBound(to: UInt8.self)
+        for i in 0..<width {
+            let n = max(0, i - 256)
+            let rgb = i < 256 ? [UInt8](repeating: UInt8(i), count: 3)
+                : [levels[n/64], levels[n/8%8], levels[n%8]]
+            for c in 0..<3 { buffer[4*i+c] = rgb[c] }
+            buffer[4*i+3] = 255
+        }
+        let source = context.makeImage()!
+        var result = Data()
+        for film in FilmStock.allCases {
+            precondition(film.profile != nil)
+            for stop in -2...2 {
+                let out = render(source, shift: 35, ev: Double(stop), green: 20, blue: 15, grade: Grade(stock: film))!
+                let bytes = out.dataProvider!.data! as Data
+                for i in 0..<width {
+                    for c in 0..<3 {
+                        if i > 0 && i < 256 { precondition(bytes[i*4+c] >= bytes[(i-1)*4+c]) }
+                        if film.mono { precondition(bytes[i*4+c] == bytes[i*4]) }
+                        result.append(bytes[i*4+c])
+                    }
+                }
+            }
+        }
+        try result.write(to: url, options: .atomic)
+        precondition(StockProfile(data: Data("{}".utf8), film: .portra) == nil)
+    }
+
     static func verifyFinish() -> String {
         let w = 256, h = 32
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4,

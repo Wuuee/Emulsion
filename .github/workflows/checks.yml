@@ -19,12 +19,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-numpy python3-pil python3-pil.imagetk python3-tk
-      - name: Test synthetic preview without vendor profiles
+      - name: Test four offline film profiles and legacy Studio
         run: |
           /usr/bin/python3 -m unittest -v test_preview
-          /usr/bin/python3 -c "from reference import check; check('studio')"
+          /usr/bin/python3 reference.py
   swift:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-device-ci' || contains(github.event.head_commit.message, '[ipad]')
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-stock-profiles' || contains(github.event.head_commit.message, '[ipad]')
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
@@ -37,7 +37,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift
+            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift FilmStock.swift FilmInfo.swift
       - name: Build and launch the native iPad simulator app
         run: bash simulator.sh
       - uses: actions/upload-artifact@v4
@@ -47,6 +47,9 @@ jobs:
             preview.png
             landscape.png
             finish.png
+            stocks.png
+            film.rgb
+            film-report.txt
           if-no-files-found: error
           retention-days: 5
       - name: Package shared Swift Playground sources

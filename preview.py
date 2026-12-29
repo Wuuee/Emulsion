@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps, ImageTk, ImageCms
-from reference import model, lookup, bake
+from reference import FILMS, model, lookup, bake
 
 
 def sample():
@@ -36,8 +36,8 @@ def load_photo(path):
         return src.convert('RGB')
 
 
-def render(im, shift, ev, green=0, blue=0):
-    b,w,tone = model('studio', shift, green, blue)
+def render(im, shift, ev, green=0, blue=0, stock='studio'):
+    b,w,tone = model(stock, shift, green, blue)
     a = np.asarray(im, np.float32)/255
     linear = np.where(a <= .04045, a/12.92, ((a+.055)/1.055)**2.4)
     result = lookup(bake(tone,ev,1025), linear @ (b.T @ w).astype('f'))
@@ -46,7 +46,7 @@ def render(im, shift, ev, green=0, blue=0):
 
 def main():
     root = tk.Tk()
-    root.title('Emulsion   /   Studio 01')
+    root.title('Emulsion   /   Film stocks')
     bg,fg,accent = '#191917','#f1ebdf','#e7a761'
     root.configure(bg=bg)
     source = sample()
@@ -56,6 +56,10 @@ def main():
     blue = tk.IntVar(value=450)
     exposure = tk.DoubleVar(value=0)
     original = tk.BooleanVar()
+    choices = {v: k for k, v in FILMS.items()}
+    choices['Studio · synthetic'] = 'studio'
+    stock = tk.StringVar(value=next(iter(choices)))
+    peak_sliders = []
     bar = tk.Frame(root,bg=bg)
     bar.pack(fill='x',padx=16,pady=10)
     tk.Label(bar,text='Emulsion',font=('Segoe UI',18,'bold'),fg=fg,bg=bg).pack(side='left')
@@ -65,7 +69,11 @@ def main():
     def update():
         nonlocal pending
         pending = None
-        result = source if original.get() else render(source, peak.get()-620, exposure.get(), green.get()-535, blue.get()-450)
+        selected = choices[stock.get()]
+        for slider in peak_sliders:
+            slider.configure(state='normal' if selected == 'studio' else 'disabled')
+        result = source if original.get() else render(source, peak.get()-620, exposure.get(),
+                                                      green.get()-535, blue.get()-450, selected)
         screen.photo = ImageTk.PhotoImage(result)
         screen.itemconfigure(frame,image=screen.photo)
     def queue(*args):
@@ -91,13 +99,17 @@ def main():
         exposure.set(0)
         original.set(False)
         queue()
+    tk.OptionMenu(bar, stock, *choices, command=queue).pack(side='left', padx=12)
     for label,action in [('Reset', reset), ('Open photo',choose)]:
         tk.Button(bar,text=label,command=action,bg=fg,relief='flat',padx=10).pack(side='right',padx=5)
     tk.Checkbutton(bar,text='Original',variable=original,command=queue,bg=bg,fg=fg,
                    selectcolor=bg).pack(side='right',padx=8)
     for title,var,start,end,step in [('Red peak (nm)',peak,570,670,1),('Green peak (nm)',green,505,565,1),('Blue peak (nm)',blue,400,500,1),('Exposure (EV)',exposure,-2,2,.1)]:
-        tk.Scale(root,label=title,variable=var,from_=start,to=end,resolution=step,orient='horizontal',
-                 command=queue,bg=bg,fg=fg,troughcolor=accent,highlightthickness=0).pack(fill='x',padx=16,pady=4)
+        slider = tk.Scale(root,label=title,variable=var,from_=start,to=end,resolution=step,orient='horizontal',
+                 command=queue,bg=bg,fg=fg,troughcolor=accent,highlightthickness=0)
+        slider.pack(fill='x',padx=16,pady=4)
+        if var is not exposure:
+            peak_sliders.append(slider)
     queue()
     root.mainloop()
 

@@ -11,13 +11,13 @@ let package = Package(
             targets: ["AppModule"],
             bundleIdentifier: "com.wuuee.emulsion.prototype",
             teamIdentifier: "",
-            displayVersion: "1.0",
-            bundleVersion: "10",
+            displayVersion: "1.1",
+            bundleVersion: "12",
             appIcon: .placeholder(icon: .camera),
             accentColor: .presetColor(.orange),
             supportedDeviceFamilies: [.pad],
             supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown]
         )
     ],
-    targets: [.executableTarget(name: "AppModule", path: ".")]
+    targets: [.executableTarget(name: "AppModule", path: ".", resources: [.copy("FilmData")])]
 )

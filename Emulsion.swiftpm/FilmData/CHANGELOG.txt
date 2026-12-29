@@ -1,0 +1,40 @@
+Emulsion 1.1 • Film profile data
+
+The three color JSON files are derived from spektrafilm by Andrea Volpato
+https://github.com/andreavolpato/spektrafilm
+Copyright (c) 2026 Andrea Volpato. Licensed under CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+Full upstream notice and license in the accompanying SPEKTRAFILM_LICENSE.txt.
+All three reduced profiles and direct encodings of them remain CC BY-SA 4.0.
+
+Modified by Codex for Emulsion. Sources at commit 3bb2c2d2801ff68b92019cf1dbcbb133d60832bc
+https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc/src/spektrafilm/data/profiles
+kodak_portra_400.json
+kodak_ektar_100.json
+fujifilm_pro_400h.json
+
+For each 0.3.2 JSON source we retained metadata, name and stock ID, renamed
+data.log_sensitivity to logSensitivity, data.density_curves to density,
+rounded those two arrays to six decimal places, and represented each
+evenly spaced axis as [minimum, maximum, sample count]. Other fields
+including dye, adaptation and component-layer data were omitted. The source
+commit, path and Git blob ID are embedded. No upstream software or LUTs
+were imported. The renderer normalizes the three layer responses, removes
+minor density reversals by a running maximum, and applies an independent
+approximate display conversion. Source profiles are community reconstructions.
+
+ilford_hp5_plus_400.json is a separate approximate numerical model created
+by Codex for Emulsion. No SpektraLab product assets or original chart images
+are included. Factual landmarks were estimated from HARMAN technology
+Limited, HP5 PLUS Technical Information, November 2018, pages 1 and 5.
+https://www.ilfordphoto.com/amfile/file/download/file/1903/product/691/
+The wedge spectrogram is for tungsten light at 2850 K. The vertical scale
+is treated as a relative linear weight, without a calibrated illumination
+correction. Interpolate wedge_relative on wedge_nm and set zero beyond
+656 nm. For ILFOTEC HC 1+31, 6.5 minutes at 20 C, the toe model uses
+x = clamp(relative log H + 2, 0, 4.1)
+D = 0.17 + 0.61 * 0.18 * ln(1 + exp((x - 1) / 0.18)).
+This is a fit against chart landmarks, not a manufacturer data file.
+
+Film names identify the modeled products. No manufacturer affiliation,
+endorsement or exact reproduction is implied.

@@ -20,6 +20,10 @@ test ! -e "$app/embedded.mobileprovision"
 test ! -e "$app/_CodeSignature"
 if codesign -d "$app" 2>/dev/null; then echo "Unexpected signature"; exit 1; fi
 {
+  for asset in kodak_portra_400.json kodak_ektar_100.json fujifilm_pro_400h.json ilford_hp5_plus_400.json SPEKTRAFILM_LICENSE.txt CHANGELOG.txt; do
+    cmp "Emulsion.swiftpm/FilmData/$asset" "$app/FilmData/$asset"
+    echo "Verified FilmData/$asset"
+  done
   cat "$work/version"
   git rev-parse HEAD
   xcrun --sdk iphoneos --show-sdk-version
