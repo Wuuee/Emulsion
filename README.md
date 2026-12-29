@@ -8,7 +8,13 @@ Experimental iPad film preview with an offline sample and interactive RGB sensit
 - The full probe.py and reference.py experiments require optional local profiles described below.
 - Actions tests the synthetic model on Linux. Manual runs and pushes to main with [ipad] in the commit message request an Xcode 27 simulator build. The simulator checks three RGB reference values on the red wall (tolerance one code value) before producing a screenshot. No signing credentials or personal photos are required.
 
-Prototype and tests developed with Codex assistance.
+## 0.4 · Edit history
+
+Use Undo / Redo or Command-Z / Shift-Command-Z. A slider, balance wheel or sensitivity drag counts as one edit. Applying a look, resetting or recalling a recipe also counts as one edit. New edits discard redo. Switching photos keeps the settings but clears the 50-step in-memory history. Saving a recipe and changing the view do not change history. Photos and rendered frames are never stored in the undo stack.
+
+The simulator smoke test also checks 100 coalesced updates, undo and redo, no-op gestures, redo invalidation, the history limit, photo changes and byte-for-byte replay of edited pixels. The [ipad] push check also runs on the iteration/emulsion-04-history branch.
+
+AI contribution record: Codex developed the prototype and tests and authored this iteration's history model, SwiftUI wiring, simulator assertions, branch CI condition and notes. This is an AI-assisted tool prototype, not a claim of independent competition authorship.
 
 ## 01 光谱采样实验
 

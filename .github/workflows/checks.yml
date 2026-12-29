@@ -24,7 +24,7 @@ jobs:
           /usr/bin/python3 -m unittest -v test_preview
           /usr/bin/python3 -c "from reference import check; check('studio')"
   swift:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[ipad]'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-04-history') && contains(github.event.head_commit.message, '[ipad]'))
     runs-on: xcode-27
     timeout-minutes: 8
     steps:

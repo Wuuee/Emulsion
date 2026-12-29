@@ -26,11 +26,124 @@ private struct Settings: Equatable, Codable {
     }
 }
 
+// Keep only parameters, never imported pixels. One continuous edit is one step.
+private struct EditHistory {
+    private(set) var current = Settings()
+    private var past: [Settings] = []
+    private var future: [Settings] = []
+    private var start: Settings?
+    var canUndo: Bool { start == nil && !past.isEmpty }
+    var canRedo: Bool { start == nil && !future.isEmpty }
+
+    mutating func editing(_ active: Bool) {
+        if active {
+            if start == nil { start = current }
+        } else if let before = start {
+            start = nil
+            record(before)
+        }
+    }
+
+    private mutating func record(_ before: Settings) {
+        guard before != current else { return }
+        past.append(before)
+        if past.count > 50 { past.removeFirst() }
+        future.removeAll(keepingCapacity: true)
+    }
+
+    mutating func update(_ value: Settings) {
+        let before = current
+        current = value
+        current.revision = before.revision
+        if start == nil { record(before) }
+    }
+
+    mutating func apply(_ value: Settings) {
+        editing(false)
+        update(value)
+    }
+
+    mutating func undo() {
+        guard canUndo, let last = past.popLast() else { return }
+        future.append(current)
+        current = last
+    }
+
+    mutating func redo() {
+        guard canRedo, let next = future.popLast() else { return }
+        past.append(current)
+        current = next
+    }
+
+    mutating func changePhoto() {
+        start = nil
+        past.removeAll()
+        future.removeAll()
+        current.revision += 1
+    }
+
+    #if targetEnvironment(simulator)
+    static func verify(_ image: CGImage) {
+        var h = EditHistory()
+        let initial = h.current
+        let look = Settings(shift: 25, ev: 0.25, revision: 99)
+        h.apply(look)
+        let first = h.current
+        precondition(first.revision == 0 && first.matches(look))
+        h.editing(true)
+        for i in 1...100 {
+            var v = h.current
+            v.ev = Double(i) / 100
+            v.grade.x = -0.2
+            v.blue = 25
+            h.update(v)
+        }
+        h.editing(false)
+        let edited = h.current
+        func bytes(_ value: Settings) -> Data {
+            guard let pixels = value.render(image)?.dataProvider?.data else { fatalError("Missing pixels") }
+            return pixels as Data
+        }
+        let output = bytes(edited)
+        precondition(output != bytes(first))
+        h.undo()
+        precondition(h.current == first && h.canRedo)
+        h.undo()
+        precondition(h.current == initial && !h.canUndo)
+        h.redo()
+        h.editing(true)
+        h.update(initial)
+        h.update(first)
+        h.editing(false)
+        h.apply(first)
+        precondition(h.canRedo)
+        h.redo()
+        precondition(h.current == edited && bytes(h.current) == output)
+        h.undo()
+        h.apply(initial)
+        precondition(!h.canRedo)
+        for i in 1...60 { h.apply(Settings(ev: Double(i) / 100)) }
+        for _ in 0..<51 { h.undo() }
+        precondition(!h.canUndo && h.current.ev == 0.1)
+        h.changePhoto()
+        precondition(!h.canRedo && !h.canUndo && h.current.revision == 1)
+    }
+    #endif
+}
+
 struct ContentView: View {
     private let accent = Color(red: 0.22, green: 0.63, blue: 1.0)
     @AppStorage("studio.recipe") private var recipe = ""
     @State private var layer = 0
-    @State private var settings = Settings()
+    @State private var history = EditHistory()
+    private var settings: Settings {
+        get { history.current }
+        nonmutating set { history.update(newValue) }
+    }
+    private var controls: Binding<Settings> {
+        Binding(get: { settings }, set: { settings = $0 })
+    }
+    private func editing(_ active: Bool) { history.editing(active) }
     @State private var input: CGImage? = sample()
     @State private var output: CGImage?
     @State private var selection: PhotosPickerItem?
@@ -107,16 +220,12 @@ struct ContentView: View {
     @State private var strip = true
     @State private var showSpectrum = false
     @State private var thumbs: [CGImage] = []
-    @State private var previous: Settings?
     @GestureState private var holding = false
     @State private var zoomed = false
     @State private var inspectWideLayout = false
 
     private func apply(_ value: Settings) {
-        var next = value
-        next.revision = settings.revision
-        previous = settings
-        settings = next
+        history.apply(value)
         original = false
     }
 
@@ -199,7 +308,7 @@ struct ContentView: View {
                 Spacer()
                 Text(String(format: "%+.2f", binding.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
             }.font(.caption)
-            Slider(value: binding, in: range, step: 0.01).accessibilityLabel(title)
+            Slider(value: binding, in: range, step: 0.01, onEditingChanged: editing).accessibilityLabel(title)
         }
     }
 
@@ -216,19 +325,19 @@ struct ContentView: View {
                 layout {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Light", systemImage: "sun.max").font(.footnote.bold())
-                        control("Exposure · EV", $settings.ev, range: -2...2)
-                        control("Contrast", $settings.grade.contrast, range: -0.5...0.5)
-                        control("Saturation", $settings.grade.saturation, range: -1...1)
+                        control("Exposure · EV", controls.ev, range: -2...2)
+                        control("Contrast", controls.grade.contrast, range: -0.5...0.5)
+                        control("Saturation", controls.grade.saturation, range: -1...1)
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
                             Spacer()
-                            Button { settings.grade.x = 0; settings.grade.y = 0 } label: {
+                            Button { var value = settings; value.grade.x = 0; value.grade.y = 0; apply(value) } label: {
                                 Image(systemName: "arrow.counterclockwise")
                             }.accessibilityLabel("Reset balance")
                         }
-                        BalanceWheel(grade: $settings.grade).frame(height: 132)
+                        BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
                             }
                         }
                 Divider()
@@ -238,9 +347,9 @@ struct ContentView: View {
                         Text("Green").tag(1)
                         Text("Blue").tag(2)
                     }.pickerStyle(.segmented)
-                    Spectrum(peaks: peaks, layer: layer, value: peak).frame(height: 84)
+                    Spectrum(peaks: peaks, layer: layer, value: peak, editing: editing).frame(height: 84)
                     Text("Peak · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
-                    Slider(value: peak, in: peakRange, step: 1).accessibilityLabel("Peak wavelength")
+                    Slider(value: peak, in: peakRange, step: 1, onEditingChanged: editing).accessibilityLabel("Peak wavelength")
                 } label: {
                     Label("Film Sensitivity", systemImage: "waveform.path").font(.footnote.bold())
                 }
@@ -254,7 +363,7 @@ struct ContentView: View {
                 }.font(.caption).buttonStyle(.bordered)
                 Button("Load sample") {
                     selection = nil; sourcePhoto = nil; input = Self.sample(); output = nil
-                    original = false; message = ""; settings.revision += 1
+                    original = false; message = ""; history.changePhoto()
                 }.font(.caption)
             }.padding(16)
         }
@@ -302,9 +411,14 @@ struct ContentView: View {
             PhotosPicker(selection: $selection, matching: .images) {
                 Label("Open", systemImage: "photo.on.rectangle")
             }
-            Button { if let old = previous { apply(old) } } label: {
+            Button { history.undo() } label: {
                 Image(systemName: "arrow.uturn.backward")
-            }.disabled(previous == nil).accessibilityLabel("Swap previous recipe")
+            }.disabled(!history.canUndo).accessibilityLabel("Undo")
+                .keyboardShortcut("z", modifiers: .command)
+            Button { history.redo() } label: {
+                Image(systemName: "arrow.uturn.forward")
+            }.disabled(!history.canRedo).accessibilityLabel("Redo")
+                .keyboardShortcut("z", modifiers: [.command, .shift])
             Spacer()
             if completed != settings { ProgressView().controlSize(.small) }
             Button { original.toggle() } label: {
@@ -367,7 +481,7 @@ struct ContentView: View {
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
         .tint(accent)
         .onChange(of: settings) { _, _ in original = false }
-        .onChange(of: settings.revision) { _, _ in zoomed = false; previous = nil }
+        .onChange(of: settings.revision) { _, _ in zoomed = false }
         .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("OK") { message = "" }
         } message: { Text(message) }
@@ -403,9 +517,10 @@ struct ContentView: View {
                     message = "Preview failed reference check."
                     return
                 }
+                EditHistory.verify(source)
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
-                try? "JPEG + PNG verified. Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
+                try? "History + pixel replay + JPEG + PNG verified. Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 inspectWideLayout = true
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -436,7 +551,7 @@ struct ContentView: View {
                 try Task.checkCancellation()
                 sourcePhoto = photo
                 message = ""; input = frame; output = nil; original = false
-                settings.revision += 1
+                history.changePhoto()
             } catch {
                 if !Task.isCancelled { message = error.localizedDescription }
             }
@@ -448,6 +563,8 @@ private struct Spectrum: View {
     let peaks: [Double]
     let layer: Int
     @Binding var value: Double
+    let editing: (Bool) -> Void
+    @GestureState private var dragging = false
 
     var body: some View {
         GeometryReader { geo in
@@ -469,15 +586,20 @@ private struct Spectrum: View {
                 context.fill(Path(ellipseIn: CGRect(x: x-6, y: 6, width: 12, height: 12)), with: .color(colors[layer]))
             }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 2).onChanged { event in
+            .gesture(DragGesture(minimumDistance: 2).updating($dragging) { _, active, _ in active = true }.onChanged { event in
+                editing(true)
                 value = 380 + 400 * Double(event.location.x / max(1,geo.size.width))
-            })
+            }.onEnded { _ in editing(false) })
         }.accessibilityLabel("Layer sensitivities from 380 to 780 nanometers")
+        .onChange(of: dragging) { _, active in if !active { editing(false) } }
+        .onDisappear { if dragging { editing(false) } }
     }
 }
 
 private struct BalanceWheel: View {
     @Binding var grade: Grade
+    let editing: (Bool) -> Void
+    @GestureState private var dragging = false
     var body: some View {
         GeometryReader { geo in
             let radius = min(geo.size.width, geo.size.height) * 0.47
@@ -492,14 +614,17 @@ private struct BalanceWheel: View {
             }
             .frame(width: 2*radius, height: 2*radius)
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+            .gesture(DragGesture(minimumDistance: 0).updating($dragging) { _, active, _ in active = true }.onChanged { event in
+                editing(true)
                 let x = Double(event.location.x / radius - 1)
                 let y = Double(event.location.y / radius - 1)
                 let scale = max(1.0, hypot(x,y))
                 grade.x = x/scale
                 grade.y = y/scale
-            })
+            }.onEnded { _ in editing(false) })
             .position(x: geo.size.width/2, y: geo.size.height/2)
         }.accessibilityLabel("Color balance")
+        .onChange(of: dragging) { _, active in if !active { editing(false) } }
+        .onDisappear { if dragging { editing(false) } }
     }
 }
