@@ -1,4 +1,23 @@
-# Emulsion 1.0 RC · build 10
+# Emulsion 1.0 RC · native iPad build 11
+
+## Daily builds
+
+Open Emulsion.xcodeproj in Xcode 27 or use GitHub Actions → Emulsion checks → Run workflow → iteration/emulsion-device-ci. The workflow on this branch also runs on push. No changes to main are needed to build this branch. Select the branch explicitly when dispatching.
+
+- Device: bash device.sh builds Release for generic iOS with the iPhoneOS SDK, arm64 and iPad family 2. The runner checks the Xcode major version and records the toolchain, SDK and commit. The xcode-27 runner can receive patch updates.
+- Download Emulsion-iPadOS-arm64-Release-UNSIGNED within 14 days. Unzip the Actions wrapper, then unpack the inner .xcarchive.zip on a Mac. verification.txt gives the SHA-256 of the inner ZIP. The workflow reopens that ZIP and checks the Mach-O platform, CPU, bundle metadata and absence of signing. This archive cannot be installed directly. Changing the extension to .ipa will not sign it.
+- Regression: bash simulator.sh builds the shared native scheme in Debug and launches the sample on an iPad simulator. On local macOS set RUNNER_TEMP to a writable temporary directory. The ipad-preview artifact contains preview.png, landscape.png and finish.png. The separate Linux job runs the synthetic reference checks.
+- Backup: Emulsion-playground contains the Swift Playground sources (manifest build 10). The native app uses the same App.swift, Studio.swift and PhotoIO.swift directly. Keep project target membership in sync when adding files. Package.swift stays outside the native target.
+
+## Run on your iPad
+
+For personal development on a trusted Mac, sign in to Xcode yourself, choose Emulsion → Signing & Capabilities, select your Personal Team, use an available unique bundle ID if required and keep automatic signing enabled. Pair your iPad, enable Developer Mode when prompted and run the scheme on it. Do not pass the unsigned CI overrides to this build. Free profiles expire after seven days. See [Apple account limits](https://developer.apple.com/help/account/basics/about-your-developer-account) and [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device/).
+
+[TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) requires a distribution-ready signed build and App Store Connect access. [Ad Hoc](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/) requires a distribution certificate and a profile covering registered devices. Neither path is configured. No signing credentials, uploads to Apple or releases are part of these jobs. Keep private keys and account credentials out of this repository and chat.
+
+Codex authored the Xcode project, shared scheme, unsigned device/archive checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
+
+## Playground backup · build 10
 
 Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Start offline with the generated sample. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
 
@@ -20,13 +39,13 @@ Experimental iPad film preview with an offline sample and interactive RGB sensit
 - Desktop demo with Python 3, NumPy, Pillow and Tk installed: python preview.py
 - Run python -m unittest -v test_preview for portable tests.
 - The full probe.py and reference.py experiments require optional local profiles described below.
-- Actions tests the synthetic model on Linux. Manual runs and pushes to main with [ipad] in the commit message request an Xcode 27 simulator build. The simulator checks three RGB reference values on the red wall (tolerance one code value) before producing a screenshot. No signing credentials or personal photos are required.
+- Actions tests the synthetic model on Linux. The simulator uses the native Xcode project. The simulator checks three RGB reference values on the red wall (tolerance one code value) before producing a screenshot. No signing credentials or personal photos are required.
 
 ## 0.4 · Edit history
 
 Use Undo / Redo or Command-Z / Shift-Command-Z. A slider, balance wheel or sensitivity drag counts as one edit. Applying a look, resetting or recalling a recipe also counts as one edit. New edits discard redo. Switching photos keeps the settings but clears the 50-step in-memory history. Saving a recipe and changing the view do not change history. Photos and rendered frames are never stored in the undo stack.
 
-The simulator smoke test also checks 100 coalesced updates, undo and redo, no-op gestures, redo invalidation, the history limit, photo changes and byte-for-byte replay of edited pixels. The [ipad] push check also runs on the iteration/emulsion-10-rc branch.
+The simulator smoke test also checks 100 coalesced updates, undo and redo, no-op gestures, redo invalidation, the history limit, photo changes and byte-for-byte replay of edited pixels.
 
 AI contribution record: Codex developed the prototype and tests and authored this iteration's history model, SwiftUI wiring, simulator assertions, branch CI condition and notes. This is an AI-assisted tool prototype, not a claim of independent competition authorship.
 
