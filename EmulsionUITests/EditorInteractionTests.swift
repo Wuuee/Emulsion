@@ -2,10 +2,11 @@ import XCTest
 
 final class EditorInteractionTests: XCTestCase {
     @MainActor
-    func testProjectAndEditingGestures() throws {
+    private func exercise(_ part: String) throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         let flags = ["--smoke-test", "--interaction-test"]
+        defer { app.terminate(); XCUIDevice.shared.orientation = .portrait }
         func control(_ id: String) -> XCUIElement {
             app.descendants(matching: .any).matching(identifier: id).firstMatch
         }
@@ -21,6 +22,7 @@ final class EditorInteractionTests: XCTestCase {
             add(capture)
         }
 
+        if part == "library" {
         app.launchArguments = flags + ["--empty-test"]
         app.launch()
         XCTAssertTrue(control("projects.photos").waitForExistence(timeout: 15))
@@ -39,12 +41,24 @@ final class EditorInteractionTests: XCTestCase {
         shot("import")
         tap("photos.cancel")
         XCTAssertTrue(control("projects.photos").waitForExistence(timeout: 6))
-        app.terminate()
+        #if CI_PHOTOS
+        // Only the isolated GitHub-hosted simulator may choose a system asset.
+        tap("projects.photos")
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 12))
+        photo.tap()
+        XCTAssertTrue(control("editor.back").waitForExistence(timeout: 30))
+        tap("editor.back")
+        XCTAssertTrue(control("project.open").waitForExistence(timeout: 10))
+        #endif
+        return
+        }
 
-        app.launchArguments = flags
+        app.launchArguments = flags + ["-preferences.interfaceLanguage", "simplified"]
         app.launch()
         XCTAssertTrue(app.staticTexts["项目"].waitForExistence(timeout: 10))
         tap("project.open")
+        if part == "canvas" {
         tap("editor.split")
         let divider = control("photo.divider")
         XCTAssertTrue(divider.waitForExistence(timeout: 6))
@@ -74,6 +88,8 @@ final class EditorInteractionTests: XCTestCase {
         tap("editor.split")
         view.doubleTap()
         XCTAssertEqual(view.value as? String, "100%")
+        return
+        }
 
         XCUIDevice.shared.orientation = .landscapeLeft
         let slider = app.sliders["editor.exposure"]
@@ -99,12 +115,14 @@ final class EditorInteractionTests: XCTestCase {
         tap("settings.done")
         tap("editor.back")
         app.terminate()
-        app.launchArguments = flags + ["--reopen-test"]
+        app.launchArguments = flags + ["--reopen-test","-preferences.interfaceLanguage","simplified"]
         app.launch()
         tap("project.open")
         XCTAssertTrue(slider.waitForExistence(timeout: 8))
         XCTAssertEqual(slider.value as? String, edited)
-        print("Launch, language, Photos cancel, slider undo/redo, split drag, long press release, pinch, zoom reset and persistent project reopen passed")
-        XCUIDevice.shared.orientation = .portrait
     }
+
+    @MainActor func testLanguageAndImport() throws { try exercise("library") }
+    @MainActor func testSplitAndZoom() throws { try exercise("canvas") }
+    @MainActor func testSliderAndRelaunch() throws { try exercise("edit") }
 }

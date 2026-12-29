@@ -136,6 +136,43 @@ struct ProjectDisk: Sendable {
 #if targetEnvironment(simulator)
 extension ProjectDisk {
     // Executed only by the explicit smoke-test launch. Never touch a normal library.
+    static func probeRAW() throws {
+        let tmp = URL.temporaryDirectory
+        let probe = tmp.appendingPathComponent("synthetic.dng")
+        let report = tmp.appendingPathComponent("raw-check.txt")
+        let samples = try Data(contentsOf: probe)
+        precondition(samples.count > 640 * 480 * 2)
+        do {
+            _ = try PhotoSource(Data([1,2,3]), rawHint: true)
+            fatalError("Truncated camera file was accepted")
+        } catch PhotoError.raw {}
+        let disk = ProjectDisk(root: tmp.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+        defer { try? FileManager.default.removeItem(at: disk.root) }
+        do {
+            let item = try disk.importFile(probe)
+            let photo = try disk.open(item.id)
+            precondition(photo.original.isRAW && photo.original.data == samples)
+            let frame = photo.frame
+            guard frame.width >= 512 && frame.height >= 384 else { throw PhotoError.size }
+            let png = try photo.original.export(shift: 0, ev: 0, type: .png, grade: Settings.initial.grade)
+            let image = try PhotoSource(png).decode(preview: false)
+            precondition(image.width == photo.record.width && image.height == photo.record.height)
+            let data = try PhotoSource.reduced(frame, edge: 64)
+            let bytes = data.dataProvider!.data! as Data
+            let middle = data.height / 2 * data.bytesPerRow
+            let delta = (0..<4).map { channel in
+                abs(Int(bytes[middle + 32 + channel]) - Int(bytes[middle + 224 + channel]))
+            }
+            precondition((delta.max() ?? 0) > 16)
+            try "Synthetic RGGB DNG decoded and reopened. SDR ramp and full-size PNG verified at \(image.width)x\(image.height).\n".write(to: report, atomically: true, encoding: .utf8)
+        } catch PhotoError.raw {
+            // Apple does not enable all RAW camera decoders in every simulator runtime.
+            let projects = try disk.list()
+            guard projects.0.isEmpty else { throw PhotoError.raw }
+            try "Synthetic DNG not supported in this runtime. Decoder rejection and clean rollback verified. Camera RAW is unverified.\n".write(to: report, atomically: true, encoding: .utf8)
+        }
+    }
+
     static func verify(_ data: Data) throws {
         let disk = ProjectDisk(root: URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory))
         defer { try? FileManager.default.removeItem(at: disk.root) }

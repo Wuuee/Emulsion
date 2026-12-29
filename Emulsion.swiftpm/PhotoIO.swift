@@ -43,7 +43,7 @@ struct PhotoSource {
         let info = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let raw = rawHint || kind?.conforms(to: .rawImage) == true || info?[kCGImagePropertyDNGDictionary] != nil
         if raw {
-            guard let filter = CIRAWFilter(imageData: bytes, identifierHint: nil),
+            guard bytes.count >= 16, let filter = CIRAWFilter(imageData: bytes, identifierHint: nil),
                   let image = filter.outputImage else { throw PhotoError.raw }
             let extent = image.extent.integral
             guard !extent.isEmpty, !extent.isInfinite, !extent.isNull,

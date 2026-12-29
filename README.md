@@ -1,12 +1,33 @@
-# Emulsion 1.2 · iPad build 15
+# Emulsion 1.3 · iPad build 16
+
+## 使用方式
+
+- 启动进入本机项目库。首次启动为空，可选「从照片选择」或「从文件导入」。系统只把选中的资源交给 App。云端文件可能由系统下载。
+- 点项目缩略图继续编辑。左上角返回项目，右上角齿轮可以切换跟随系统、简体中文和英文。小窗口的设置收在更多菜单中。选择其他照片会新建项目。
+- 项目保存一份原始文件、缩略图和最后一次调整。编辑历史只在本次打开期间保留。项目位于 App 私有目录，排除系统备份。卸载、换签名导致换容器或删除项目前，请先保留原片和导出的效果图。
+- 双指缩放，放大后移动查看细节，双击放大或复位。点工具栏的分割图标后，左边为原图，右边为调整图。拖动中线改变分割位置，长按画面临时看原图。导出始终使用完整的调整结果。
+- 四格对比位于顶栏，胶片资料在调整面板的胶片名称旁。「试印 25%」和「中性」沿用 1.2 的光谱印相表。工作室保留自定义配方。
+- RAW 为实验性功能。优先通过「文件」选择原片，实际支持受相机、格式及 iPadOS 版本影响。可按下文的真机检查清单测试。
+
+## Library, editing and privacy
+
+Projects live in Application Support/Projects on the device. Import writes the selected bytes, an ungraded thumbnail and a small JSON recipe into a staging directory before publishing it. Adjustments replace the JSON atomically. Gallery covers render the current recipe against the thumbnail. Cards support rename and confirmed deletion. Deleting a project removes only its local copy. Unreadable entries are left in place and reported individually by count. The local project directory is excluded from backup. This app does not upload or synchronize images.
+
+There are no sample projects on a normal launch. The small synthetic test scene is compiled for the simulator only, behind the explicit smoke-test argument, in a separate temporary directory. No personal photographs are included in this repository, the device archive or the regression jobs. To test a photograph privately, import it locally, open the four-film grid and remove the test project afterwards.
+
+Pinch to zoom up to 8×. Double-tap zooms in or fits the image. The two views of the image share one scroll view. A split starts halfway across the visible photo, with the original on the left. Holding the photo temporarily reveals the original. Dragging an adjustment runs a coalescing 512 px preview worker. Releasing it recomputes a preview of up to 2048 px from the larger input, refreshes the strip, and enables export only when the active recipe matches the completed frame. Export reads the original file. Spatial grain and halation can change slightly between render sizes.
+
+## RAW import · experimental
+
+Use Files for camera originals. Photos can deliver a processed image from an edited asset or a paired RAW+JPEG, even when requesting the current representation. Recognized RAW files use [CIRAWFilter](https://developer.apple.com/documentation/coreimage/cirawfilter) with the system defaults. The output is converted to SDR sRGB before the existing film model. This does not provide a scene-linear RAW grading or camera calibration workflow. Decoder availability varies by iPadOS and camera. See [Apple's supported camera list](https://support.apple.com/122870) for an example by OS release. Unsupported files should fail cleanly. Verify a representative original from your camera on the target iPad, including white balance, rotation, resolution and memory use.
 
 ## Film stocks
 
-The bottom strip compares Kodak Portra 400, Kodak Ektar 100, Fujifilm Pro 400H and ILFORD HP5 Plus. The first launch uses Portra 400 with Endura Proof 25%. Switching stocks preserves the current exposure and finish, and is a single undo step. Tap the square grid button or Compare four films in the panel to see the four full previews together. Change the print selector inside the grid to compare processing without changing edits. Tap a stock to commit the stock and balance together. Cancel discards the draft. The contact sheet uses the current input preview, independent of the small strip thumbnails, and is discarded when closed. Tap the current film name for the sensitivity and density graphs, approximation notes and source. Reset clears adjustments while keeping the chosen film and print mode. HP5 keeps color controls in memory for a return to color. Studio looks in the adjustment panel keeps the eight synthetic recipes, including the original editable layer peaks. Choosing a Studio look replaces the adjustments. Old recipes with no stock ID stay in Studio.
+The bottom strip compares Kodak Portra 400, Kodak Ektar 100, Fujifilm Pro 400H and ILFORD HP5 Plus. Each new project starts with Portra 400 with Endura Proof 25%. Switching stocks preserves the current exposure and finish, and is a single undo step. Tap the square grid button in the toolbar to see the four full previews together. Change the print selector inside the grid to compare processing without changing edits. Tap a stock to commit the stock and balance together. Cancel discards the draft. The contact sheet uses a preview up to 1024 px, independent of the small strip thumbnails, and is discarded when closed. Tap the current film name for the sensitivity and density graphs, approximation notes and source. Reset clears adjustments while keeping the chosen film and print mode. HP5 keeps color controls in memory for a return to color. Studio looks in the adjustment panel keeps the eight synthetic recipes, including the original editable layer peaks. Choosing a Studio look replaces the adjustments. Old recipes with no stock ID stay in Studio.
 
 Three reduced color profiles, six optical print tables, a shared tone curve and direct test samples are derived from [spektrafilm by Andrea Volpato](https://github.com/andreavolpato/spektrafilm), © 2026. Modified for Emulsion by Codex. These derivatives remain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [change log](Emulsion.swiftpm/FilmData/CHANGELOG.txt) and [license](Emulsion.swiftpm/FilmData/SPEKTRAFILM_LICENSE.txt). HP5 uses our separate fit to the [ILFORD technical sheet](https://www.ilfordphoto.com/amfile/file/download/file/1903/product/691/), pp. 1 and 5. Build 14 refits the HP5 characteristic and checks 13 held-out readings from the same printed curve. This measures digitization fidelity only. The app includes no SpektraLab product profile, branding or source code.
 
-Codex implemented the 1.1 profile conversion, HP5 fit, UI, renderer and tests. For 1.2 Codex researched the reference, generated synthetic print tables, designed the print choice and SDR mapping, implemented Swift and desktop readers, tests, samples, CI and documentation. This is an AI-assisted tool. Retain this record and third-party notices. It does not establish independent contest authorship.
+Codex implemented the 1.1 profile conversion, HP5 fit, UI, renderer and tests. For 1.2 Codex researched the reference, generated synthetic print tables, designed the print choice and SDR mapping, implemented Swift and desktop readers, tests, samples, CI and documentation. This is an AI-assisted tool. Retain this record and third-party notices. It does not establish independent contest authorship. For 1.3, Wuuee supplied device feedback and feature priorities. Codex implemented the project library, language controls, zoom and split preview, live rendering, system RAW and image import paths, validation and test automation. The app icon was intentionally left unchanged.
 
 ## Color print choices
 
@@ -25,13 +46,13 @@ The 1.2 options use deterministic 49³ tables generated using a pinned external 
 
 ## Daily builds
 
-Open Emulsion.xcodeproj in Xcode 27 or use GitHub Actions → Emulsion checks → Run workflow → iteration/emulsion-spectral-print. The workflow on this branch also runs on push. No changes to main are needed to build this branch. Select the branch explicitly when dispatching.
+Open Emulsion.xcodeproj in Xcode 27 or use GitHub Actions → Emulsion checks → Run workflow → iteration/emulsion-ipad-workspace. The workflow on this branch also runs on push. No changes to main are needed to build this branch. Select the branch explicitly when dispatching.
 
 - Device: bash device.sh builds Release for generic iOS with the iPhoneOS SDK, arm64 and iPad family 2. The runner checks the Xcode major version and records the toolchain, SDK and commit. The xcode-27 runner can receive patch updates.
 - Download Emulsion-iPadOS-arm64-Release-UNSIGNED within 14 days. Unzip the Actions wrapper, then unpack the inner .xcarchive.zip on a Mac. verification.txt gives the SHA-256 of the inner ZIP. The workflow reopens that ZIP and checks the Mach-O platform, CPU, bundle metadata and absence of signing. This archive cannot be installed directly. Changing the extension to .ipa will not sign it.
 - Windows: download the separate Emulsion-iPadOS-IPA-UNSIGNED artifact and extract the outer ZIP once. Run Get-FileHash .\Emulsion-iPadOS-arm64-Release-UNSIGNED.ipa -Algorithm SHA256 in PowerShell and compare with the .sha256 file before signing. The IPA wraps Payload/Emulsion.app from this same checked device archive. It still needs authorized signing and provisioning before installation. CI verifies the unpacked files against the archive, checks platform and permissions, and reports any bundled extensions. No signing accounts or profiles enter CI. Requested retention is 60 days, subject to repository limits.
-- Regression: bash simulator.sh builds the shared native scheme in optimized Debug and launches the sample on an iPad simulator. On local macOS set RUNNER_TEMP to a writable temporary directory. The ipad-preview artifact contains preview.png, landscape.png, finish.png, stocks.png, comparison.png, neutral.png, curves.png, mono.png, film.rgb, print.rgb and film-report.txt. The separate Linux job runs the film and Studio reference checks.
-- Backup: Emulsion-playground contains the Swift Playground sources and FilmData resources. Both targets use App.swift, Studio.swift, PhotoIO.swift, FilmStock.swift and FilmInfo.swift directly. Keep project target membership in sync when adding files. Package.swift stays outside the native target.
+- Simulator checks use bash simulator.sh to run a deterministic fixture and bash interactions.sh for XCUITest. Set RUNNER_TEMP to the same writable temporary directory for both commands. The ipad-preview artifact includes the empty library, a project, settings, the editor, a split, stock comparisons, detail views, PNG exports and pixel fixtures. The ipad-interactions artifact contains native test screenshots. The separate Linux job runs the film and Studio reference checks.
+- Emulsion-playground contains the shared Swift sources and FilmData resources. Package.swift stays outside the native target. EmulsionUITests stays outside the shipped app.
 
 ## Run on your iPad
 
@@ -41,16 +62,16 @@ For personal development on a trusted Mac, sign in to Xcode yourself, choose Emu
 
 Codex authored the Xcode project, shared scheme, unsigned device/archive and IPA packaging checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
 
-## Playground backup · build 15
+## Playground backup · build 16
 
-Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Start offline with the generated sample. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight legacy Studio looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
+Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Import a local photo first. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight legacy Studio looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
 
 ## Rendering limits
 
 - Opaque 8-bit SDR sRGB. Alpha composites onto black. The two new optical print modes model the negative, paper and scan through lookup tables with a shared 0.97 safety knee. Highlight roll-off after contrast remains optional. The 1.1 and HP5 paths start their shoulder at 0.91. Studio keeps the older synthetic curves. No mode recovers clipped inputs or a lost spectrum.
 - Halation uses a bright-pass mask in linear sRGB, a maximum 512 × 512 grid and three separable box passes. Spill is warm on color stocks and neutral on HP5 Plus. Grain is deterministic triangular monochrome noise weighted toward midtones at output pixel scale. These are stylized approximations. Preview and full size can differ in texture, small highlights and resampling.
 - Full JPEG or PNG up to 50 MP is a software ceiling, not a device memory guarantee. Use Save preview PNG for a smaller file. The app renders new pixels and does not copy GPS metadata.
-- The Python demo covers stock choice, the three print options, exposure and the base projection. The iPad simulator additionally checks the old recipe decoder, a monotonic neutral gray ramp, at least four distinct levels in a previously clipped range, bounded repeatable grain, warm spill near a white edge, malformed input, rotated JPEG import, JPEG/PNG export, GPS removal and the history model. Smoke mode uses the actual editor render task to apply, undo and redo a finish and requires identical replay pixels before writing finish.png. It compares the active tile to the preview byte for byte before and after editing, checks that cancel leaves history unchanged, switches to HP5 Plus through the comparison view, and checks that undo restores the edited color frame. For 1.1 and HP5, the independent verifier integrates the 81-sample spectrum of 768 patches at five exposures for each stock and limits the Swift output error to one 8-bit code value. For the optical prints a second oracle compares 23,040 pixels to direct reference calls. The wide screenshot uses a forced viewport. This does not automate physical gestures, system pickers or the Files share sheet.
+- The Python demo covers stock choice, the three print options, exposure and the base projection. The iPad simulator additionally checks the old recipe decoder, a monotonic neutral gray ramp, at least four distinct levels in a previously clipped range, bounded repeatable grain, warm spill near a white edge, malformed input, rotated JPEG import, JPEG/PNG export, GPS removal and the history model. Smoke mode uses the actual editor render task to apply, undo and redo a finish and requires identical replay pixels before writing finish.png. It compares the active tile to the preview byte for byte before and after editing, checks that cancel leaves history unchanged, switches to HP5 Plus through the comparison view, and checks that undo restores the edited color frame. For 1.1 and HP5, the independent verifier integrates the 81-sample spectrum of 768 patches at five exposures for each stock and limits the Swift output error to one 8-bit code value. For the optical prints a second oracle compares 23,040 pixels to direct reference calls. The smoke screenshot uses a forced wide viewport. XCUITest separately exercises the running app under rotation. Physical multitouch and the Files share sheet still need on-device checks.
 - Device gate before release: check rotation and Split View, touch grouping and keyboard, reopen a HEIC twice, cancel a large render, save and reopen both formats, share a preview, and measure peak memory on a large photo.
 
 AI record: Codex authored the 1.0 candidate rendering changes, UI and reliability work, tests, CI and documentation. This is an AI-assisted tool, not a claim of individual student competition authorship.
@@ -59,12 +80,12 @@ AI record: Codex authored the 1.0 candidate rendering changes, UI and reliabilit
 
 - Run `python -m unittest -v test_preview test_print` and `python reference.py` with Python, NumPy, Pillow and Tk. All four stock profiles are installed in the checkout. Run `python preview.py` for the desktop demonstration.
 - Run `python verify_swift.py film.rgb print.rgb` on an extracted simulator artifact using only the Python standard library.
-- Run `bash simulator.sh` or `bash device.sh` on macOS with Xcode 27. A native simulator screenshot and a forced 980 × 700 pt editor viewport are captured separately.
-- Hold the photo to compare. Double tap to toggle fit/fill. Share uses a preview of up to 1024 px on its long edge. Save renders at the oriented input dimensions. The offline sample is 768 × 432.
+- Run `bash simulator.sh && bash interactions.sh` or `bash device.sh` on macOS with Xcode 27. Smoke checks capture the native simulator and a separate 980 × 700 pt editor viewport.
+- Try both landscape and portrait. Drag the split across the zoomed image. Long press away from the split and release. Switch languages during an edit. Confirm the same film and exposure after leaving and reopening the project.
 
-## 0.4 · Edit history
+## Edit history
 
-Use Undo / Redo or Command-Z / Shift-Command-Z. A slider, balance wheel or sensitivity drag counts as one edit. Applying a look, resetting or recalling a recipe also counts as one edit. New edits discard redo. Switching photos keeps the settings but clears the 50-step in-memory history. Saving a recipe and changing the view do not change history. Photos and rendered frames are never stored in the undo stack.
+Use Undo / Redo or Command-Z / Shift-Command-Z. A slider, balance wheel or sensitivity drag counts as one edit. Applying a look, resetting or recalling a recipe also counts as one edit. New edits discard redo. Each photo has its own settings. Closing an editor clears its 50-step in-memory history. Saving a recipe and changing the view do not change history. Photos and rendered frames are never stored in the undo stack.
 
 The simulator smoke test also checks 100 coalesced updates, undo and redo, no-op gestures, redo invalidation, the history limit, photo changes and byte-for-byte replay of edited pixels.
 

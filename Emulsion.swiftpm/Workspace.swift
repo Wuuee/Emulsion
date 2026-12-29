@@ -159,12 +159,13 @@ struct Workspace: View {
     private var photoPage: some View {
         VStack(spacing: 0) {
             HStack {
-                Button(lang("Cancel", "取消")) { showPhotos = false; picked = nil }
-                    .frame(minWidth: 54, minHeight: 48).accessibilityIdentifier("photos.cancel")
+                Button { showPhotos = false; picked = nil } label: {
+                    Text(lang("Cancel", "取消")).frame(minWidth: 54, minHeight: 48).contentShape(Rectangle())
+                }.accessibilityIdentifier("photos.cancel")
                 Spacer()
                 Button { showPhotos = false; showFiles = true } label: {
-                    Label(lang("Files", "文件"), systemImage: "folder")
-                }.frame(minHeight: 48)
+                    Label(lang("Files", "文件"), systemImage: "folder").frame(minHeight: 48).contentShape(Rectangle())
+                }
             }
             .overlay { Text(lang("Choose a photo", "选择照片")).font(.headline).allowsHitTesting(false) }
             .padding(.horizontal, 16)
@@ -173,10 +174,10 @@ struct Workspace: View {
                 Text(lang("Photos", "照片"))
             }
             .photosPickerStyle(.inline)
+            .photosPickerDisabledCapabilities(.selectionActions)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(background.ignoresSafeArea())
-        .accessibilityIdentifier("photos.page")
         .accessibilityAction(.escape) { showPhotos = false }
     }
 
@@ -306,7 +307,11 @@ struct Workspace: View {
             }
             let data = try PhotoSource.encode(ContentView.fixture()!, type: .png)
             smokeStage("test project files")
-            if !uiTest { try ProjectDisk.verify(data) }
+            if !uiTest {
+                try ProjectDisk.verify(data)
+                smokeStage("synthetic RAW probe")
+                try ProjectDisk.probeRAW()
+            }
             smokeStage("insert fixture")
             let item = try disk.create(data)
             upsert(item.record)

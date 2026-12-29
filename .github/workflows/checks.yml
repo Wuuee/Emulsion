@@ -62,6 +62,7 @@ jobs:
             mono.png
             film.rgb
             film-report.txt
+            raw-check.txt
           if-no-files-found: error
           retention-days: 14
       - name: Exercise project, language and editor controls with XCUITest

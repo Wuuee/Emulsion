@@ -12,7 +12,11 @@ xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
 scheme=Emulsion
 echo "Building $scheme"
 out="$RUNNER_TEMP/Derived"
-xcodebuild -quiet -project Emulsion.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" SWIFT_OPTIMIZATION_LEVEL=-O build
+extra=()
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    extra+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG CI_PHOTOS')
+fi
+xcodebuild -quiet -project Emulsion.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" ${extra[@]+"${extra[@]}"} SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-O build
 app=$(find "$out/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
 test -n "$app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
@@ -35,6 +39,7 @@ diagnostics() {
   fi
 }
 trap diagnostics EXIT
+python3 tests/make_dng.py "$container/tmp/synthetic.dng"
 cp tests/print-oracle.rgb print-oracle.rgb
 echo "$device" > "$RUNNER_TEMP/ipad-udid"
 xcrun simctl launch --console "$device" "$bundle" --smoke-test -preferences.interfaceLanguage simplified > "$RUNNER_TEMP/emulsion-console.log" 2>&1 &
@@ -55,6 +60,8 @@ for i in {1..180}; do
     for item in empty projects settings split; do
       cp "$container/tmp/$item.png" "$item.png"
     done
+    cp "$container/tmp/raw-check.txt" raw-check.txt
+    cat raw-check.txt
     cp "$container/tmp/film.rgb" film.rgb
     cp "$container/tmp/print.rgb" print.rgb
     cp "$container/tmp/neutral.png" neutral.png
