@@ -64,6 +64,9 @@ for i in {1..180}; do
     cp "$container/tmp/raw-check.txt" raw-check.txt
     cp "$container/tmp/sony-check.txt" sony-check.txt
     cat raw-check.txt sony-check.txt
+    if [[ "${EMULSION_SONY_CHECK:-0}" == 1 ]] && ! grep -q 'full JPEG verified' sony-check.txt; then
+      echo "::warning::No successful Sony ARW round trip. See sony-check.txt for the decoder or download outcome."
+    fi
     cp "$container/tmp/film.rgb" film.rgb
     cp "$container/tmp/print.rgb" print.rgb
     cp "$container/tmp/neutral.png" neutral.png

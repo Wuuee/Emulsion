@@ -179,7 +179,7 @@ extension ProjectDisk {
     static func probeSony() throws {
         let tmp = URL.temporaryDirectory
         var lines = [String]()
-        for number in [6868,6865,6867] {
+        for number in [9001,6868,6865,6867] {
             let example = tmp.appendingPathComponent("sony-\(number).ARW")
             guard FileManager.default.fileExists(atPath: example.path) else { continue }
             defer { try? FileManager.default.removeItem(at: example) }
@@ -189,21 +189,34 @@ extension ProjectDisk {
                 defer { try? FileManager.default.removeItem(at: disk.root) }
                 let opened: OpenProject
                 do { opened = try disk.importFile(example) }
-                catch PhotoError.raw { return "ILCE-7CM2 \(number) system decoder rejected the public ARW." }
+                catch PhotoError.raw {
+                    let remaining = try disk.list()
+                    precondition(remaining.0.isEmpty && remaining.1 == 0)
+                    return "ILCE-7CM2 \(number) system decoder rejected the public ARW. Import rolled back."
+                }
                 let record = opened.record
                 let original = opened.original
+                smokeStage("ILCE-7CM2 \(number) raw=\(record.raw) arw=\(record.arw == true) camera=\(record.alpha7CII == true) size=\(original.width)x\(original.height)")
                 guard record.raw, record.arw == true, record.alpha7CII == true,
                       original.data.count > 17_000_000, max(original.width,original.height) >= 4600,
                       max(opened.frame.width,opened.frame.height) <= 2056 else { throw ProjectError.corrupt }
+                if number == 9001 {
+                    precondition(original.width >= 7000 && original.height >= 4600)
+                    precondition(opened.frame.width >= 2000 && opened.frame.height >= 1300)
+                }
                 let replay = try disk.open(record.id)
                 precondition(replay.record == record && replay.original.data == original.data)
                 let input = replay.draft
                 let changed = Settings.initial.render(input)!
                 let pixels = changed.dataProvider!.data! as Data
-                precondition(Set(pixels.prefix(256 * 1024)).count > 16)
+                precondition(Set(pixels.prefix(256 * 1024)).count > 16 && pixels != (input.dataProvider!.data! as Data))
+                smokeStage("ILCE-7CM2 \(number) full-size export")
                 let exported = try replay.original.export(shift: 0, ev: 0, type: .jpeg, grade: Settings.initial.grade)
                 let checked = try PhotoSource(exported)
                 precondition(checked.width == original.width && checked.height == original.height && !checked.isRAW)
+                let result = try checked.decode(preview: true)
+                let sample = try PhotoSource.reduced(result, edge: 128)
+                precondition(Set(sample.dataProvider!.data! as Data).count > 16)
                 return "ILCE-7CM2 \(number) ARW \(original.width)x\(original.height) preview \(opened.frame.width)x\(opened.frame.height), reopen, film, full JPEG verified."
             }
             lines.append(report)
@@ -221,6 +234,17 @@ extension ProjectDisk {
             _ = try disk.create(Data([1,2,3]))
             fatalError("Bad photo accepted")
         } catch PhotoError.decode {}
+        // Renaming a processed photograph must not pass as camera data.
+        let rendered = try PhotoSource(data).decode(preview: true)
+        let disguised = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ARW")
+        defer { try? FileManager.default.removeItem(at: disguised) }
+        try PhotoSource.encode(rendered, type: .jpeg).write(to: disguised)
+        do {
+            _ = try disk.importFile(disguised)
+            fatalError("JPEG was accepted as an ARW")
+        } catch PhotoError.raw {}
+        let afterFailure = try disk.list()
+        precondition(afterFailure.0.isEmpty && afterFailure.1 == 0)
         let imported = try disk.create(data)
         var first = imported.record
         let second = try disk.create(data).record

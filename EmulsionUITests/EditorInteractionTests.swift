@@ -1,6 +1,24 @@
 import XCTest
 
 final class EditorInteractionTests: XCTestCase {
+    #if CI_PHOTOS
+    // Only on the fresh hosted iPad. A normal launch must not create any
+    // projects, even after the synthetic suite used its own temporary store.
+    @MainActor func testEmptyFirstLaunch() {
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["projects.files"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["projects.photos"].exists)
+        XCTAssertFalse(app.buttons["project.open"].exists)
+        XCTAssertFalse(app.buttons["editor.back"].exists)
+        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        capture.name = "normal-launch"
+        capture.lifetime = .keepAlways
+        add(capture)
+    }
+    #endif
+
     @MainActor
     private func exercise(_ part: String) throws {
         continueAfterFailure = false
@@ -16,7 +34,7 @@ final class EditorInteractionTests: XCTestCase {
             element.tap()
         }
         func shot(_ name: String) {
-            let capture = XCTAttachment(screenshot: app.screenshot())
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = name
             capture.lifetime = .keepAlways
             add(capture)
@@ -84,14 +102,23 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertNotEqual(zoom, "100%")
         XCTAssertNotEqual(zoom, "unknown")
         XCTAssertGreaterThan(Int(zoom.dropLast()) ?? 0, 110)
+        let beforePan = view.screenshot().pngRepresentation
         let pan = view.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
         pan.press(forDuration: 0.03, thenDragTo: pan.withOffset(CGVector(dx: -90, dy: 0)))
+        XCTAssertTrue(beforePan != view.screenshot().pngRepresentation, "Pan must move the visible image")
         tap("editor.split")
         XCTAssertTrue(divider.waitForExistence(timeout: 5))
+        XCTAssertEqual(divider.frame.midX, view.frame.midX, accuracy: 3)
         shot("zoom")
-        tap("editor.split")
-        view.doubleTap()
+        // Both layers must still zoom and pan while the separator is visible.
+        view.pinch(withScale: 1.5, velocity: 2.0)
+        let afterPinch = (view.value as? String) ?? ""
+        XCTAssertGreaterThan(Int(afterPinch.dropLast()) ?? 0, Int(zoom.dropLast()) ?? 0)
+        XCTAssertEqual(divider.frame.midX, view.frame.midX, accuracy: 3)
+        touch.doubleTap()
         XCTAssertEqual(view.value as? String, "100%")
+        XCTAssertTrue(divider.exists)
+        tap("editor.split")
         return
         }
 
@@ -107,6 +134,7 @@ final class EditorInteractionTests: XCTestCase {
         tap("editor.redo")
         XCTAssertEqual(slider.value as? String, edited)
         tap("editor.split")
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
         shot("landscape-split")
         tap("editor.back")
         tap("project.open")
