@@ -67,7 +67,7 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         }
         press.minimumPressDuration = 0.2
         press.allowableMovement = 8
-        press.maximumNumberOfTouches = 1
+        press.numberOfTouchesRequired = 1
         press.delegate = self
         scroll.addGestureRecognizer(press)
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
@@ -214,7 +214,7 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === press {
-            return !scroll.isZooming && !scroll.isDragging && !scroll.isDecelerating &&
+            return press.numberOfTouches == 1 && !scroll.isZooming && !scroll.isDragging && !scroll.isDecelerating &&
                 visiblePhoto.contains(gestureRecognizer.location(in: self))
         }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)

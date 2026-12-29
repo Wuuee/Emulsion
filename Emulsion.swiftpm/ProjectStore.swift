@@ -35,7 +35,7 @@ enum ProjectError: Error { case corrupt, save }
 struct ProjectDisk: Sendable {
     let root: URL
     static let local = ProjectDisk(root: URL.applicationSupportDirectory.appending(path: "Projects", directoryHint: .isDirectory))
-    private let manager = FileManager.default
+    private var manager: FileManager { .default }
 
     func prepare() throws {
         var directory = root
