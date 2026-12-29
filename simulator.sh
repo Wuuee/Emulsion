@@ -64,8 +64,12 @@ for i in {1..180}; do
     cp "$container/tmp/raw-check.txt" raw-check.txt
     cp "$container/tmp/sony-check.txt" sony-check.txt
     cat raw-check.txt sony-check.txt
-    if [[ "${EMULSION_SONY_CHECK:-0}" == 1 ]] && ! grep -q 'full JPEG verified' sony-check.txt; then
-      echo "::warning::No successful Sony ARW round trip. See sony-check.txt for the decoder or download outcome."
+    if [[ "${EMULSION_SONY_CHECK:-0}" == 1 ]]; then
+      for mode in 9001 9002; do
+        if ! grep -q "ILCE-7CM2 $mode ARW .*full JPEG verified" sony-check.txt; then
+          echo "::warning::Sony ARW $mode not verified. See sony-check.txt and fixture download logs."
+        fi
+      done
     fi
     cp "$container/tmp/film.rgb" film.rgb
     cp "$container/tmp/print.rgb" print.rgb

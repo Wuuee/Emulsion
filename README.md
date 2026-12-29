@@ -1,4 +1,4 @@
-# Emulsion 1.3 · iPad build 16
+# Emulsion 1.3 · iPad build 17
 
 ## 使用方式
 
@@ -25,7 +25,16 @@ Use Files for camera originals. Photos can deliver a processed image from an edi
 
 The source format is checked when importing a camera original and when reopening the stored bytes. The model badge comes from TIFF camera metadata. A rendered JPEG from the same camera is not an ARW. Choose an actual .ARW in Files, especially for RAW+JPEG pairs. Sony lists [uncompressed, lossless L/M/S, and compressed modes](https://helpguide.sony.net/ilc/2360/v1/en/contents/0404I_raw_file_type.html). A supported camera does not guarantee support for every mode.
 
-For an opt-in private simulator check, a push tagged [a7c2] requests the first downloadable [Sony α7C II review ARW from Photography Blog](https://www.photographyblog.com/reviews/sony_a7c_ii_review) on the disposable GitHub runner. Fixture 9001 is a pinned 14-bit uncompressed file, © Photo 360 Ltd. Its 7040 × 4688 sensor plane has a 7008 × 4672 default crop. If unavailable, the script tries public-domain [raw.pixls.us originals indexed by RAWSnap](https://rawsnap.org/cameras/sony-a7c-ii). The opt-in check does not display, commit, archive or redistribute the original, thumbnails or renderings. It exercises the selected-file import path, identity of the saved bytes, camera and format detection, a film render, full-resolution JPEG export and read-back. Check sony-check.txt for the result. A missing sample or decoder rejection produces a warning. A passing general build on its own does not establish ARW support. The synthetic DNG is a separate format check. Regular builds need no remote fixtures. Codex added these probes and the cold-launch, pan and zoom checks.
+Build 17 reads the camera identity from a bounded TIFF directory when ImageIO omits Model. It requires the matching make, exact camera model and a SubIFD pointer for this fallback. The sensor data is still decoded by Core Image. Reopening a Build 16 ARW can repair its missing badge while preserving the original, edit and modification date. JPEG and DNG files renamed to .ARW are rejected.
+
+A private simulator check is opt-in on pushes tagged [a7c2]. It requests two original files offered for evaluation by their respective publishers, directly from their sites on the temporary runner. Both have a 7040 × 4688 Bayer plane and a 7008 × 4672 default crop.
+
+| Test ID | Source | Storage |
+| --- | --- | --- |
+| 9001 | [Photography Blog, Sony α7C II review, first ARW](https://www.photographyblog.com/reviews/sony_a7c_ii_review), © Photo 360 Ltd. | Uncompressed, TIFF Compression 1 |
+| 9002 | [dkamera.de, Sony Alpha 7C II, first RAW](https://www.dkamera.de/testbericht/sony-alpha-7c-ii/beispielaufnahmen.html) | Sony compressed, TIFF Compression 32767 |
+
+The sample URLs and original hashes are in tests/sony_probe.py. If neither file is available, the script tries public-domain [raw.pixls.us originals indexed by RAWSnap](https://rawsnap.org/cameras/sony-a7c-ii). The check does not display, commit, archive or redistribute the camera files or renderings. It exercises the import function called after Files selection, identity of the saved bytes, camera and format detection, badge repair, a film render, full-size JPEG export and read-back. See sony-check.txt and the download log for each mode. Missing data and decoder rejection are reported separately. The synthetic DNG is an independent check. Default builds use no remote fixtures. Codex added the identity fallback and these checks, including a normal first launch, pan and zoom with the split visible.
 
 ## Film stocks
 
@@ -68,7 +77,7 @@ For personal development on a trusted Mac, sign in to Xcode yourself, choose Emu
 
 Codex authored the Xcode project, shared scheme, unsigned device/archive and IPA packaging checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
 
-## Playground backup · build 16
+## Playground backup · build 17
 
 Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Import a local photo first. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight legacy Studio looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
 

@@ -111,10 +111,17 @@ struct ProjectDisk: Sendable {
     func remove(_ id: UUID) throws { try manager.removeItem(at: folder(id)) }
 
     func open(_ id: UUID) throws -> OpenProject {
-        let record = try read(id)
+        var record = try read(id)
         let bytes = try Data(contentsOf: folder(id).appendingPathComponent("original"), options: .mappedIfSafe)
         let source = try PhotoSource(bytes, rawHint: record.raw, arwHint: record.arw == true)
         let frame = try source.decode(preview: true)
+        // Repair the missing camera badge on a previously imported Build 16
+        // ARW without changing its timestamp, recipe or original file.
+        if record.raw && source.isARW && source.alpha7CII && record.alpha7CII != true {
+            record.arw = true
+            record.alpha7CII = true
+            try? save(record)
+        }
         return try OpenProject(record: record, original: source, frame: frame)
     }
 
@@ -145,6 +152,10 @@ extension ProjectDisk {
         let report = tmp.appendingPathComponent("raw-check.txt")
         let samples = try Data(contentsOf: probe)
         precondition(samples.count > 640 * 480 * 2)
+        do {
+            _ = try PhotoSource(samples, rawHint: true, arwHint: true)
+            fatalError("DNG was accepted as an ARW")
+        } catch PhotoError.raw {}
         do {
             _ = try PhotoSource(Data([1,2,3]), rawHint: true)
             fatalError("Truncated camera file was accepted")
@@ -179,7 +190,7 @@ extension ProjectDisk {
     static func probeSony() throws {
         let tmp = URL.temporaryDirectory
         var lines = [String]()
-        for number in [9001,6868,6865,6867] {
+        for number in [9001,9002,6868,6865,6867] {
             let example = tmp.appendingPathComponent("sony-\(number).ARW")
             guard FileManager.default.fileExists(atPath: example.path) else { continue }
             defer { try? FileManager.default.removeItem(at: example) }
@@ -200,11 +211,16 @@ extension ProjectDisk {
                 guard record.raw, record.arw == true, record.alpha7CII == true,
                       original.data.count > 17_000_000, max(original.width,original.height) >= 4600,
                       max(opened.frame.width,opened.frame.height) <= 2056 else { throw ProjectError.corrupt }
-                if number == 9001 {
+                if number == 9001 || number == 9002 {
                     precondition(original.width >= 7000 && original.height >= 4600)
                     precondition(opened.frame.width >= 2000 && opened.frame.height >= 1300)
                 }
+                var legacy = record
+                legacy.alpha7CII = false
+                try disk.save(legacy)
                 let replay = try disk.open(record.id)
+                let repaired = try disk.read(record.id)
+                precondition(repaired == record)
                 precondition(replay.record == record && replay.original.data == original.data)
                 let input = replay.draft
                 let changed = Settings.initial.render(input)!

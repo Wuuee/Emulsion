@@ -29,6 +29,41 @@ enum PhotoError: LocalizedError {
     }
 }
 
+// ImageIO can decode an ARW but omit its TIFF dictionary. Inspect only the
+// first directory in the bounded little-endian header used by Sony. No
+// MakerNotes, recursive directories or image data are needed for this check.
+private enum CameraHeader {
+    case other, dng, sony7CII
+
+    static func read(_ bytes: Data) -> CameraHeader {
+        guard bytes.count >= 10, bytes.starts(with: [0x49, 0x49, 42, 0]) else { return .other }
+        let head = Array(bytes.prefix(64 * 1024))
+        func u16(_ i: Int) -> Int { Int(head[i]) | (Int(head[i+1]) << 8) }
+        func u32(_ i: Int) -> Int { u16(i) | (u16(i+2) << 16) }
+        let start = u32(4)
+        guard start >= 8, start <= head.count - 2 else { return .other }
+        let count = u16(start)
+        guard count <= 512, count <= (head.count - start - 2) / 12 else { return .other }
+        var make = false, model = false, sensor = false
+        for index in 0..<count {
+            let entry = start + 2 + 12 * index
+            let tag = u16(entry), type = u16(entry+2)
+            let length = u32(entry+4), offset = u32(entry+8)
+            if tag == 50706, type == 1, length == 4 { return .dng } // DNGVersion
+            if tag == 330, type == 4, length == 1 {
+                sensor = offset >= 8 && offset <= bytes.count - 2
+            }
+            guard (tag == 271 || tag == 272), type == 2, (5...64).contains(length),
+                  offset >= 8, offset <= head.count - length, head[offset + length - 1] == 0 else { continue }
+            let text = String(decoding: head[offset..<(offset + length - 1)], as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if tag == 271 { make = text == "SONY" }
+            if tag == 272 { model = text == "ILCE-7CM2" }
+        }
+        return make && model && sensor ? .sony7CII : .other
+    }
+}
+
 struct PhotoSource {
     let data: Data
     let width: Int
@@ -47,12 +82,15 @@ struct PhotoSource {
         let info = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let tiff = info?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
         let camera = (tiff?[kCGImagePropertyTIFFModel] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let detectedSony = camera?.uppercased() == "ILCE-7CM2"
+        let header = CameraHeader.read(bytes)
+        let detectedSony = header == .sony7CII || camera?.uppercased() == "ILCE-7CM2"
+        let dng = header == .dng || kind?.preferredFilenameExtension?.lowercased() == "dng"
+        guard !(arwHint && dng) else { throw PhotoError.raw }
         // A rendered companion (including JPEGs from a RAW + JPEG pair) is
         // never labeled ARW just because it was shot with the same camera.
-        let arw = arwHint || kind?.preferredFilenameExtension?.lowercased() == "arw" ||
-            (detectedSony && kind?.conforms(to: .rawImage) == true && info?[kCGImagePropertyDNGDictionary] == nil)
-        let raw = arw || rawHint || kind?.conforms(to: .rawImage) == true || info?[kCGImagePropertyDNGDictionary] != nil
+        let arw = !dng && (header == .sony7CII || arwHint || kind?.preferredFilenameExtension?.lowercased() == "arw" ||
+            (detectedSony && kind?.conforms(to: .rawImage) == true && info?[kCGImagePropertyDNGDictionary] == nil))
+        let raw = arw || rawHint || dng || kind?.conforms(to: .rawImage) == true || info?[kCGImagePropertyDNGDictionary] != nil
         let hint = arw && Self.arwType != .rawImage && !Self.arwType.isDynamic ? Self.arwType.identifier : nil
         if raw {
             guard bytes.count >= 16, kind != .jpeg, kind != .heic, kind != .png,
@@ -74,7 +112,7 @@ struct PhotoSource {
         isRAW = raw
         isARW = arw
         typeHint = hint
-        alpha7CII = detectedSony
+        alpha7CII = arw && detectedSony
         data = bytes
     }
 
@@ -162,7 +200,30 @@ struct PhotoSource {
 
 #if targetEnvironment(simulator)
 extension PhotoSource {
+    static func verifyHeader() {
+        // Deliberately tiny, synthetic IFD0. A model name alone, an invalid
+        // offset or a DNG conversion must never trigger an ARW badge.
+        var header: [UInt8] = [
+            73,73,42,0, 8,0,0,0, 3,0,
+            15,1, 2,0, 5,0,0,0, 50,0,0,0,
+            16,1, 2,0, 10,0,0,0, 56,0,0,0,
+            74,1, 4,0, 1,0,0,0, 66,0,0,0,
+            0,0,0,0
+        ]
+        header += Array("SONY\0\0ILCE-7CM2\0".utf8) + [0,0]
+        precondition(CameraHeader.read(Data(header)) == .sony7CII)
+        for n in 0..<header.count { precondition(CameraHeader.read(Data(header.prefix(n))) == .other) }
+        for offset in [4, 8, 14, 18, 26, 30, 42, 50, 56] {
+            var invalid = header
+            invalid.replaceSubrange(offset..<(offset+4), with: [255,255,255,255])
+            precondition(CameraHeader.read(Data(invalid)) == .other)
+        }
+        header.replaceSubrange(34..<42, with: [18,198,1,0,4,0,0,0])
+        precondition(CameraHeader.read(Data(header)) == .dng)
+    }
+
     static func verifyExport() throws {
+        verifyHeader()
         do {
             _ = try PhotoSource(Data([0,1,2,3]))
             fatalError("Invalid input accepted")
