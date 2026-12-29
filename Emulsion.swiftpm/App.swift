@@ -232,6 +232,34 @@ struct ContentView: View {
     @State private var thumbs: [CGImage] = []
     @GestureState private var holding = false
     @State private var zoomed = false
+    #if targetEnvironment(simulator)
+    @State private var smokeStep = 0
+    @State private var smokePixels = Data()
+
+    private func exerciseEditor(_ frame: CGImage) {
+        let pixels = frame.dataProvider!.data! as Data
+        switch smokeStep {
+        case 1:
+            precondition(history.canUndo && settings.grade.grain != nil)
+            smokePixels = pixels
+            smokeStep = 2
+            history.undo()
+        case 2:
+            precondition(settings == Settings() && pixels != smokePixels && history.canRedo)
+            smokeStep = 3
+            history.redo()
+        case 3:
+            precondition(pixels == smokePixels)
+            let destination = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("finish.png")
+            do {
+                let data = try PhotoSource.encode(frame, type: .png)
+                try data.write(to: destination, options: .atomic)
+            } catch { fatalError("Replay PNG failed: \(error)") }
+            smokeStep = 4
+        default: break
+        }
+    }
+    #endif
     @State private var inspectWideLayout = false
 
     private func apply(_ value: Settings) {
@@ -549,6 +577,7 @@ struct ContentView: View {
             guard !Task.isCancelled, settings == params else { return }
             output = result; completed = params
             #if targetEnvironment(simulator)
+            if let result, smokeStep > 0 { exerciseEditor(result); return }
             if let result, params == Settings(), ProcessInfo.processInfo.arguments.contains("--smoke-test") {
                 guard Self.verifyPreview(result) else {
                     message = "Preview failed reference check."
@@ -557,11 +586,13 @@ struct ContentView: View {
                 let ramp = (0...255).map { Studio.shoulder(Double($0) / 128, amount: 1) }
                 precondition(zip(ramp, ramp.dropFirst()).allSatisfy { $0.0 < $0.1 })
                 precondition(ramp[64] == 0.5 && ramp[255] < 1)
-                Studio.verifyFinish()
+                let old = Data(#"{"contrast":0,"saturation":0,"x":0,"y":0}"#.utf8)
+                precondition((try? JSONDecoder().decode(Grade.self, from: old)) == Grade())
+                let stats = Studio.verifyFinish()
                 EditHistory.verify(source)
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
-                try? "History + pixel replay + JPEG + PNG verified. Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
+                try? "History + pixel replay + JPEG + PNG verified. \(stats) Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 inspectWideLayout = true
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -575,6 +606,8 @@ struct ContentView: View {
                     }
                     try? capture.pngData()?.write(to: marker.deletingLastPathComponent().appendingPathComponent("wide.png"), options: .atomic)
                 }
+                smokeStep = 1
+                apply(Settings(ev: 0.5, grade: Grade(contrast: 0.2, protection: 0.85, grain: 0.55, halation: 0.75)))
             }
             #endif
             if result == nil { message = "Preview unavailable. Try a smaller photo or reset the adjustments." }

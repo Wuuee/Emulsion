@@ -1,4 +1,18 @@
-# Emulsion
+# Emulsion 1.0 RC · build 10
+
+Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Start offline with the generated sample. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
+
+## Rendering limits
+
+- Opaque 8-bit SDR sRGB. Alpha composites onto black. The RGB layer peaks and tone curve are synthetic. No measured film response or vendor assets. Highlight roll-off extends the linear lookup range to 4 and bends display values above a variable knee after contrast. It cannot restore data missing in the input. Zero keeps the old clipped mapping.
+- Halation uses a bright-pass mask in linear sRGB, a maximum 512 × 512 grid and three separable box passes. Warm spill is added before saturation. Grain is deterministic triangular monochrome noise weighted toward midtones at output pixel scale. These are stylized approximations. Preview and full size can differ in texture, small highlights and resampling.
+- Full JPEG or PNG up to 50 MP is a software ceiling, not a device memory guarantee. Use Save preview PNG for a smaller file. The app renders new pixels and does not copy GPS metadata.
+- The Python demo covers the base projection only. The iPad simulator additionally checks the old recipe decoder, a monotonic neutral gray ramp, at least four distinct levels in a previously clipped range, bounded repeatable grain, warm spill near a white edge, malformed input, rotated JPEG import, JPEG/PNG export, GPS removal and the history model. Smoke mode uses the actual editor render task to apply, undo and redo a finish and requires identical replay pixels before writing finish.png. The wide screenshot uses a forced viewport. This does not automate physical gestures, system pickers or the Files share sheet.
+- Device gate before release: check rotation and Split View, touch grouping and keyboard, reopen a HEIC twice, cancel a large render, save and reopen both formats, share a preview, and measure peak memory on a large photo.
+
+AI record: Codex authored the 1.0 candidate rendering changes, UI and reliability work, tests, CI and documentation. This is an AI-assisted tool, not a claim of individual student competition authorship.
+
+## Original workflow
 
 Experimental iPad film preview with an offline sample and interactive RGB sensitivity curves. The Studio model uses synthetic curves. No third-party film profiles are bundled.
 
@@ -12,7 +26,7 @@ Experimental iPad film preview with an offline sample and interactive RGB sensit
 
 Use Undo / Redo or Command-Z / Shift-Command-Z. A slider, balance wheel or sensitivity drag counts as one edit. Applying a look, resetting or recalling a recipe also counts as one edit. New edits discard redo. Switching photos keeps the settings but clears the 50-step in-memory history. Saving a recipe and changing the view do not change history. Photos and rendered frames are never stored in the undo stack.
 
-The simulator smoke test also checks 100 coalesced updates, undo and redo, no-op gestures, redo invalidation, the history limit, photo changes and byte-for-byte replay of edited pixels. The [ipad] push check also runs on the iteration/emulsion-04-history branch.
+The simulator smoke test also checks 100 coalesced updates, undo and redo, no-op gestures, redo invalidation, the history limit, photo changes and byte-for-byte replay of edited pixels. The [ipad] push check also runs on the iteration/emulsion-10-rc branch.
 
 AI contribution record: Codex developed the prototype and tests and authored this iteration's history model, SwiftUI wiring, simulator assertions, branch CI condition and notes. This is an AI-assisted tool prototype, not a claim of independent competition authorship.
 

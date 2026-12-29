@@ -210,7 +210,7 @@ enum Studio {
 
 #if targetEnvironment(simulator)
 extension Studio {
-    static func verifyFinish() {
+    static func verifyFinish() -> String {
         let w = 256, h = 32
         let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4,
             space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -250,7 +250,8 @@ extension Studio {
         let base = frame(Grade()), halo = frame(Grade(halation: 1))
         precondition(halo[127*4] > base[127*4] && halo[127*4] > halo[127*4+1])
         precondition(halo[4] == base[4] && halo[240*4] == base[240*4])
-        print("Finish verified: clipped inputs", clipped.count, "recovered steps", Set(clipped.map { soft[$0*4] }).count)
+        let steps = Set(clipped.map { soft[$0*4] }).count
+        return "Clipped gray inputs: \(clipped.count), distinct protected outputs: \(steps)."
     }
 }
 #endif

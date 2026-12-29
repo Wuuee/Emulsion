@@ -46,6 +46,7 @@ jobs:
           path: |
             preview.png
             landscape.png
+            finish.png
           if-no-files-found: error
           retention-days: 5
       - name: Archive the tested playground
