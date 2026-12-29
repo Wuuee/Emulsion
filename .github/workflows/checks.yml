@@ -24,7 +24,7 @@ jobs:
           /usr/bin/python3 -m unittest -v test_preview test_print
           /usr/bin/python3 reference.py
   swift:
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-spectral-print' || contains(github.event.head_commit.message, '[ipad]')
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-ipad-workspace' || contains(github.event.head_commit.message, '[ipad]')
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
@@ -37,13 +37,18 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift FilmStock.swift FilmInfo.swift OpticalPrint.swift
+            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift FilmStock.swift FilmInfo.swift OpticalPrint.swift Language.swift ProjectStore.swift Workspace.swift PhotoCanvas.swift
       - name: Build and launch the native iPad simulator app
         run: bash simulator.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ipad-preview
           path: |
+            empty.png
+            projects.png
+            settings.png
+            split.png
+            print-oracle.rgb
             preview.png
             landscape.png
             finish.png

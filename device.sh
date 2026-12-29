@@ -26,6 +26,13 @@ if codesign -d "$app" 2>/dev/null; then echo "Unexpected signature"; exit 1; fi
     cmp "Emulsion.swiftpm/FilmData/$asset" "$app/FilmData/$asset"
     echo "Verified FilmData/$asset"
   done
+  test -s "$app/en.lproj/InfoPlist.strings"
+  test -s "$app/zh-Hans.lproj/InfoPlist.strings"
+  if find "$app" -type f \( -iname '*.jpg' -o -iname '*.heic' -o -iname '*.dng' -o -iname '*.arw' -o -iname '*.jpeg' -o -iname '*.png' \) | grep -q .; then
+    echo "Unexpected bundled photo in app" >&2
+    exit 1
+  fi
+  echo "English, Simplified Chinese and a photo-free device bundle verified."
   cat "$work/version"
   git rev-parse HEAD
   xcrun --sdk iphoneos --show-sdk-version
@@ -36,7 +43,7 @@ with open(sys.argv[1],"rb") as f:
 for key,want in {"CFBundleSupportedPlatforms":["iPhoneOS"], "UIDeviceFamily":[2],
                  "CFBundleExecutable":"Emulsion", "CFBundlePackageType":"APPL",
                  "CFBundleIdentifier":"com.wuuee.emulsion.prototype",
-                 "DTPlatformName":"iphoneos","CFBundleShortVersionString":"1.2","CFBundleVersion":"15"}.items():
+                 "DTPlatformName":"iphoneos","CFBundleShortVersionString":"1.3","CFBundleVersion":"16","UIStatusBarHidden":True}.items():
     print(key,p.get(key))
     if p.get(key)!=want: raise SystemExit("Unexpected "+key)
 for key in ("MinimumOSVersion","CFBundleShortVersionString","CFBundleVersion"):

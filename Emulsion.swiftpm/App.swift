@@ -1,15 +1,14 @@
 import UniformTypeIdentifiers
 import SwiftUI
-import PhotosUI
 import ImageIO
 import UIKit
 
 @main
 struct EmulsionApp: App {
-    var body: some Scene { WindowGroup { ContentView() } }
+    var body: some Scene { WindowGroup { Workspace() } }
 }
 
-private struct Settings: Equatable, Codable {
+struct Settings: Equatable, Codable {
     var shift = 0.0
     var green = 0.0
     var blue = 0.0
@@ -63,6 +62,7 @@ private struct EditHistory {
     private var past: [Settings] = []
     private var future: [Settings] = []
     private var start: Settings?
+    init(_ value: Settings = .initial) { current = value }
     var canUndo: Bool { start == nil && !past.isEmpty }
     var canRedo: Bool { start == nil && !future.isEmpty }
 
@@ -202,7 +202,29 @@ struct ContentView: View {
     private let accent = Color(red: 0.22, green: 0.63, blue: 1.0)
     @AppStorage("studio.recipe") private var recipe = ""
     @State private var layer = 0
-    @State private var history = EditHistory()
+    @Environment(\.appLanguage) private var lang
+    @Environment(\.scenePhase) private var scenePhase
+    let project: OpenProject
+    let persist: (Settings) -> Bool
+    let back: () -> Void
+    let preferences: () -> Void
+    let photos: () -> Void
+    let files: () -> Void
+    @State private var history: EditHistory
+    @State private var adjusting = false
+    @State private var splitView = false
+
+    init(project: OpenProject, persist: @escaping (Settings) -> Bool, back: @escaping () -> Void,
+         preferences: @escaping () -> Void, photos: @escaping () -> Void, files: @escaping () -> Void) {
+        self.project = project
+        self.persist = persist
+        self.back = back
+        self.preferences = preferences
+        self.photos = photos
+        self.files = files
+        _history = State(initialValue: EditHistory(project.record.settings))
+    }
+
     private var settings: Settings {
         get { history.current }
         nonmutating set { history.update(newValue) }
@@ -210,21 +232,24 @@ struct ContentView: View {
     private var controls: Binding<Settings> {
         Binding(get: { settings }, set: { settings = $0 })
     }
-    private func editing(_ active: Bool) { history.editing(active) }
-    @State private var input: CGImage? = sample()
+
+    private func editing(_ active: Bool) {
+        guard adjusting != active else { return }
+        history.editing(active)
+        adjusting = active
+    }
+
+    private var settled: Settings? { adjusting ? nil : settings }
     @State private var output: CGImage?
-    @State private var selection: PhotosPickerItem?
-    @State private var original = false
     @State private var completed: Settings?
-    @State private var sourcePhoto: PhotoSource?
     @State private var saving: Task<Void, Never>?
     @State private var document: PhotoFile?
     @State private var showSave = false
     @State private var format = UTType.jpeg
-    @State private var importing = false
     @State private var message = ""
 
-    private static func sample() -> CGImage? {
+    #if targetEnvironment(simulator)
+    static func fixture() -> CGImage? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let size = CGSize(width: 768, height: 432)
@@ -254,10 +279,9 @@ struct ContentView: View {
         }.cgImage
     }
 
-    #if targetEnvironment(simulator)
     // Native preview, independent numerical checks and a four-stock sample for review.
     private static func verifyPreview(_ first: CGImage) -> Bool {
-        guard let source = sample() else { return false }
+        guard let source = fixture() else { return false }
         let cases: [(Double, Double, [Int])] = [
             (0, 0, [169, 95, 48]), (-50, 0, [132, 95, 48]), (50, 1, [235, 133, 62])
         ]
@@ -326,10 +350,9 @@ struct ContentView: View {
     @State private var compareMode: PrintMode = .proof
     @State private var comparisons: [FilmStock: CGImage] = [:]
     @State private var compared = false
-    @GestureState private var holding = false
-    @State private var zoomed = false
     #if targetEnvironment(simulator)
     @State private var smokeStep = 0
+    @State private var draftCount = 0
     @State private var smokePixels = Data()
 
     private func captureEditor(_ name: String, wide: Bool) {
@@ -377,9 +400,34 @@ struct ContentView: View {
             history.undo()
         case 5:
             precondition(settings.grade.stock == .ektar && pixels == smokePixels)
-            let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("film-ready")
-            try! "Stock selection, preserved edits and undo verified. Proof, neutral comparison, cancel and preview replay matched.".write(to: marker, atomically: true, encoding: .utf8)
             smokeStep = 6
+            // Exercise the same hooks as Slider, without waiting for each frame.
+            Task { @MainActor in
+                let base = draftCount
+                editing(true)
+                for i in 1...80 {
+                    var value = settings
+                    value.ev = Double(i) / 100
+                    settings = value
+                    try? await Task.sleep(nanoseconds: 14_000_000)
+                }
+                precondition(draftCount - base >= 2 && completed == nil)
+                precondition(output?.width == project.draft.width)
+                editing(false)
+            }
+        case 6:
+            precondition(!adjusting && completed == settings && settings.ev == 0.8)
+            precondition(frame.width == project.frame.width)
+            let exact = settings.render(project.frame)!.dataProvider!.data! as Data
+            precondition(exact == pixels)
+            smokeStep = 7
+            history.undo()
+        case 7:
+            precondition(settings.ev == 0.5 && pixels == smokePixels && history.canRedo)
+            let marker = URL.temporaryDirectory.appendingPathComponent("film-ready")
+            let checks = "Stock selection, preserved edits and undo verified. Proof, neutral comparison, cancel and preview replay matched. Project reopen, isolation, delete, zoom, split alignment and \(draftCount) draft frames with exact settle verified."
+            try! checks.write(to: marker, atomically: true, encoding: .utf8)
+            smokeStep = 8
         default: break
         }
     }
@@ -388,7 +436,6 @@ struct ContentView: View {
 
     private func apply(_ value: Settings) {
         history.apply(value)
-        original = false
     }
 
     private var saved: Settings? {
@@ -403,31 +450,13 @@ struct ContentView: View {
     }
 
     private var preview: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color.black.opacity(0.1)
-                if let frame = (original || holding) ? input : (output ?? input) {
-                    Image(decorative: frame, scale: 1).resizable()
-                        .aspectRatio(contentMode: zoomed ? .fill : .fit)
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped().accessibilityLabel("Photograph")
-                }
-                if holding || original {
-                    Text("Original").font(.caption.bold()).padding(8).background(.thinMaterial, in: Capsule())
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2) { zoomed.toggle() }
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.18).sequenced(before: DragGesture(minimumDistance: 0))
-                .updating($holding) { state, hold, _ in
-                    if case .second(true, _) = state { hold = true }
-                })
-        }.clipped()
+        PhotoCanvas(source: project.frame, edited: output, split: splitView)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
     }
 
     private func chooseFilm(_ film: FilmStock, mode: PrintMode? = nil) {
         guard film.profile != nil else {
-            message = "The \(film.name) profile is missing or invalid. Reinstall the complete app."
+            message = lang("The \(film.name) profile is missing or invalid. Reinstall the complete app.", "\(film.name) 配置缺失或已损坏，请重新安装完整应用。")
             return
         }
         let candidate = settings.choosing(film)
@@ -453,7 +482,7 @@ struct ContentView: View {
             }.frame(width: 118).lineLimit(1).minimumScaleFactor(0.72)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(film.maker) \(film.name), ISO \(film.iso), \(film.mono ? "black and white" : "color")")
+        .accessibilityLabel("\(film.maker) \(film.name), ISO \(film.iso), \(film.mono ? lang("black and white", "黑白") : lang("color", "彩色"))")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -473,20 +502,12 @@ struct ContentView: View {
         }
         .frame(maxWidth: 532).frame(height: 122)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .task(id: settings.comparison) {
-            let params = settings.comparison
-            guard let source = input else { return }
+        .task(id: settled?.comparison) {
+            guard let params = settled?.comparison else { return }
             do { try await Task.sleep(nanoseconds: 130_000_000) } catch { return }
-            let ratio = 240 / CGFloat(max(source.width, source.height))
-            let size = CGSize(width: max(1, CGFloat(source.width)*ratio), height: max(1, CGFloat(source.height)*ratio))
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-                UIImage(cgImage: source).draw(in: CGRect(origin: .zero, size: size))
-            }
-            guard let image = small.cgImage else { return }
+            guard let image = try? PhotoSource.reduced(project.draft, edge: 240) else { return }
             let frames = await Self.renderStocks(image, params)
-            if !Task.isCancelled, settings.comparison == params { thumbs = frames }
+            if !Task.isCancelled, settled?.comparison == params { thumbs = frames }
         }
     }
 
@@ -503,11 +524,11 @@ struct ContentView: View {
     }
 
     private func openComparison() {
-        guard input != nil, !comparing else { return }
+        guard !comparing else { return }
+        editing(false)
         comparisons.removeAll()
         compared = false
         compareMode = settings.grade.printBalance
-        original = false
         comparing = true
     }
 
@@ -536,7 +557,7 @@ struct ContentView: View {
                               frames: comparisons, loaded: compared,
                               select: { closeComparison($0) }, cancel: { closeComparison() })
             .task(id: snapshot) {
-                guard let source = input else { return }
+                guard let source = try? PhotoSource.reduced(project.frame, edge: 1024) else { return }
                 let frames = await Self.renderStocks(source, snapshot)
                 guard !Task.isCancelled, comparing, settings.comparison.printing(compareMode) == snapshot else { return }
                 comparisons = frames
@@ -555,19 +576,20 @@ struct ContentView: View {
     private var studioMenu: some View {
         Menu {
             if settings.grade.stock != nil {
-                Button("Switch to Studio · keep adjustments") { apply(settings.choosing(nil)) }
+                Button(lang("Switch to Studio · keep adjustments", "切换到工作室 · 保留调整")) { apply(settings.choosing(nil)) }
             }
-            Section("Synthetic looks · replace adjustments") {
+            Section(lang("Synthetic looks · replace adjustments", "合成风格 · 替换当前调整")) {
                 ForEach(Self.looks.indices, id: \.self) { i in
                     let look = Self.looks[i]
+                    let name = lang(look.0, ["工作室","沙丘","峡湾","余烬","银影","青苔","暮色","白垩"][i])
                     Button { apply(look.1) } label: {
-                        if settings.matches(look.1) { Label(look.0, systemImage: "checkmark") }
-                        else { Text(look.0) }
+                        if settings.matches(look.1) { Label(name, systemImage: "checkmark") }
+                        else { Text(name) }
                     }
                 }
             }
         } label: {
-            Label("Studio looks", systemImage: "slider.horizontal.3").font(.caption.weight(.medium))
+            Label(lang("Studio looks", "工作室风格"), systemImage: "slider.horizontal.3").font(.caption.weight(.medium))
         }
     }
 
@@ -579,6 +601,7 @@ struct ContentView: View {
                 Text(String(format: "%+.2f", binding.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
             }.font(.caption)
             Slider(value: binding, in: range, step: 0.01, onEditingChanged: editing).accessibilityLabel(title)
+                .accessibilityIdentifier(range.lowerBound == -2 ? "editor.exposure" : title)
         }
     }
 
@@ -598,22 +621,22 @@ struct ContentView: View {
                                 Text(film.name).font(.subheadline.bold()).foregroundStyle(.primary)
                                 Image(systemName: "info.circle")
                             }.frame(minHeight: 32)
-                        }.accessibilityLabel("View \(film.name) curves and source")
+                        }.accessibilityLabel(lang("View \(film.name) curves and source", "查看 \(film.name) 曲线与来源"))
                     } else {
-                        Text("Studio · synthetic").font(.subheadline.bold())
+                        Text(lang("Studio · synthetic", "工作室 · 合成风格")).font(.subheadline.bold())
                     }
                     Spacer()
-                    Button("Reset") {
+                    Button(lang("Reset", "重置")) {
                         apply(Settings(grade: Grade(stock: settings.grade.stock, printMode: settings.grade.printMode)))
                     }.font(.caption)
                 }
                 if let film = settings.grade.stock, !film.mono {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(settings.grade.printBalance == .classic ? "Legacy positive" : "Endura · Print balance")
+                        Text(settings.grade.printBalance == .classic ? lang("Legacy positive", "旧版转正") : lang("Endura · Print balance", "Endura · 印相平衡"))
                             .font(.footnote.bold())
                         PrintSelector(mode: Binding(get: { settings.grade.printBalance },
                                                     set: { apply(settings.printing($0)) }))
-                        Text(settings.grade.printBalance.detail).font(.caption).foregroundStyle(.secondary)
+                        Text(settings.grade.printBalance.explanation(lang)).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -621,73 +644,62 @@ struct ContentView: View {
                 let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
                 layout {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Light", systemImage: "sun.max").font(.footnote.bold())
-                        control("Exposure · EV", controls.ev, range: -2...2)
-                        control("Contrast", controls.grade.contrast, range: -0.5...0.5)
+                        Label(lang("Light", "光线"), systemImage: "sun.max").font(.footnote.bold())
+                        control(lang("Exposure · EV", "曝光 · EV"), controls.ev, range: -2...2)
+                        control(lang("Contrast", "对比度"), controls.grade.contrast, range: -0.5...0.5)
                         if settings.grade.stock != .hp5 {
-                            control("Saturation", controls.grade.saturation, range: -1...1)
+                            control(lang("Saturation", "饱和度"), controls.grade.saturation, range: -1...1)
                         }
                     }
                     if settings.grade.stock == .hp5 {
                         VStack(alignment: .leading, spacing: 8) {
-                            Label("Black & white", systemImage: "circle.lefthalf.filled").font(.footnote.bold())
+                            Label(lang("Black & white", "黑白"), systemImage: "circle.lefthalf.filled").font(.footnote.bold())
                             Text("ILFOTEC HC 1+31 · 6½ min · 20 °C").font(.caption2)
-                            Text("Color adjustments are kept for color film.").font(.caption).foregroundStyle(.secondary)
+                            Text(lang("Color adjustments are kept for color film.", "切回彩色胶片时会恢复色彩调整。")).font(.caption).foregroundStyle(.secondary)
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Label("Color Balance", systemImage: "circle.hexagongrid").font(.footnote.bold())
+                                Label(lang("Color Balance", "色彩平衡"), systemImage: "circle.hexagongrid").font(.footnote.bold())
                                 Spacer()
                                 Button { var value = settings; value.grade.x = 0; value.grade.y = 0; apply(value) } label: {
                                     Image(systemName: "arrow.counterclockwise")
-                                }.accessibilityLabel("Reset balance")
+                                }.accessibilityLabel(lang("Reset balance", "重置色彩平衡"))
                             }
                             BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
                         }
                     }
                 }
                 Divider()
-                Label("Film finish", systemImage: "camera.filters").font(.footnote.bold())
-                control("Highlight roll-off", effect(\.protection), range: 0...1)
-                control("Grain", effect(\.grain), range: 0...1)
-                control("Halation", effect(\.halation), range: 0...1)
-                Text("Simulated finish · SDR / sRGB").font(.caption2).foregroundStyle(.secondary)
+                Label(lang("Film finish", "胶片质感"), systemImage: "camera.filters").font(.footnote.bold())
+                control(lang("Highlight roll-off", "高光过渡"), effect(\.protection), range: 0...1)
+                control(lang("Grain", "颗粒"), effect(\.grain), range: 0...1)
+                control(lang("Halation", "光晕"), effect(\.halation), range: 0...1)
+                Text(lang("Simulated finish · SDR / sRGB", "模拟质感 · SDR / sRGB")).font(.caption2).foregroundStyle(.secondary)
                 Divider()
-                if let film = settings.grade.stock {
-                    Button { inspectStock = film } label: {
-                        Label("Film curves & source", systemImage: "waveform.path").font(.footnote.bold())
-                    }.frame(minHeight: 32)
-                } else {
+                if settings.grade.stock == nil {
                     DisclosureGroup(isExpanded: $showSpectrum) {
-                        Picker("Layer", selection: $layer) {
-                            Text("Red").tag(0)
-                            Text("Green").tag(1)
-                            Text("Blue").tag(2)
+                        Picker(lang("Layer", "感光层"), selection: $layer) {
+                            Text(lang("Red", "红")).tag(0)
+                            Text(lang("Green", "绿")).tag(1)
+                            Text(lang("Blue", "蓝")).tag(2)
                         }.pickerStyle(.segmented)
                         Spectrum(peaks: peaks, layer: layer, value: peak, editing: editing).frame(height: 84)
-                        Text("Peak · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
-                        Slider(value: peak, in: peakRange, step: 1, onEditingChanged: editing).accessibilityLabel("Peak wavelength")
+                        Text(lang("Peak", "峰值") + " · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
+                        Slider(value: peak, in: peakRange, step: 1, onEditingChanged: editing).accessibilityLabel(lang("Peak wavelength", "峰值波长"))
                     } label: {
-                        Label("Studio Sensitivity", systemImage: "waveform.path").font(.footnote.bold())
+                        Label(lang("Studio Sensitivity", "工作室感光曲线"), systemImage: "waveform.path").font(.footnote.bold())
                     }
                 }
-                Button(action: openComparison) {
-                    Label("Compare four films", systemImage: "square.grid.2x2").font(.footnote.bold())
-                }.frame(minHeight: 34).disabled(input == nil)
                 studioMenu.frame(minHeight: 32)
                 Divider()
                 HStack {
-                    Button("Save recipe") {
+                    Button(lang("Save recipe", "保存配方")) {
                         if let bytes = try? JSONEncoder().encode(settings) { recipe = String(decoding: bytes, as: UTF8.self) }
                     }
                     Spacer()
-                    Button("Apply saved") { if let s = saved { apply(s) } }.disabled(saved == nil)
+                    Button(lang("Apply saved", "应用配方")) { if let s = saved { apply(s) } }.disabled(saved == nil)
                 }.font(.caption).buttonStyle(.bordered)
-                Button("Load sample") {
-                    selection = nil; sourcePhoto = nil; input = Self.sample(); output = nil
-                    original = false; message = ""; history.changePhoto()
-                }.font(.caption)
             }.padding(16)
         }
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
@@ -703,13 +715,12 @@ struct ContentView: View {
             case 1: settings.green = value - 535
             default: settings.blue = value - 450
             }
-            original = false
         })
     }
 
     private func save(_ frame: CGImage, as type: UTType, previewOnly: Bool = false) {
-        guard saving == nil, output != nil, completed == settings else { return }
-        let photo = previewOnly ? nil : sourcePhoto, params = settings
+        guard !adjusting, saving == nil, output != nil, completed == settings else { return }
+        let photo = previewOnly ? nil : project.original, params = settings
         format = type
         message = ""
         saving = Task {
@@ -725,82 +736,120 @@ struct ContentView: View {
                 document = PhotoFile(data)
                 showSave = true
             } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
+                if !Task.isCancelled { message = lang.explain(error) }
             }
         }
     }
 
+    private func completeEdit(_ action: () -> Void) {
+        editing(false)
+        if persist(settings) { action() }
+    }
+
+    private func tool(_ label: String, _ icon: String, _ id: String,
+                      lit: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).foregroundStyle(lit ? accent : Color.primary)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel(label).accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private var importActions: some View {
+        Button { completeEdit(photos) } label: { Label(lang("Photos", "照片"), systemImage: "photo") }
+        Button { completeEdit(files) } label: { Label(lang("Files · RAW", "文件 · RAW"), systemImage: "folder") }
+    }
+
+    private var adjustmentsButton: some View {
+        tool(lang("Show or hide adjustments", "显示或隐藏调整面板"), "slider.horizontal.3",
+             "editor.panel", lit: panel) { panel.toggle() }
+    }
+    private var gridButton: some View {
+        tool(lang("Compare four films", "四款胶片对比"), "square.grid.2x2", "editor.grid", action: openComparison)
+    }
+    private var compareButton: some View {
+        tool(lang("Before and after", "前后对比"), "rectangle.lefthalf.inset.filled",
+             "editor.split", lit: splitView) { splitView.toggle() }
+    }
+
     private func toolbar(width: CGFloat) -> some View {
-        HStack(spacing: width < 540 ? 0 : 8) {
-            PhotosPicker(selection: $selection, matching: .images) {
-                Label("Open", systemImage: "photo.on.rectangle").frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            Button { history.undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.disabled(!history.canUndo).accessibilityLabel("Undo")
-                .keyboardShortcut("z", modifiers: .command)
-            Button { history.redo() } label: {
-                Image(systemName: "arrow.uturn.forward")
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.disabled(!history.canRedo).accessibilityLabel("Redo")
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-            Spacer()
-            if completed != settings && width >= 540 { ProgressView().controlSize(.small) }
-            Button { original.toggle() } label: {
-                Image(systemName: "rectangle.lefthalf.inset.filled").foregroundStyle(original ? accent : .white)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Compare original")
-            if width >= 470 {
-                Button(action: openComparison) {
-                    Image(systemName: "square.grid.2x2")
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.disabled(input == nil).accessibilityLabel("Compare four films")
-            }
-            Button { strip.toggle() } label: {
-                Image(systemName: "film").foregroundStyle(strip ? accent : .white)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Show or hide film stocks")
-            Button { panel.toggle() } label: {
-                Image(systemName: "slider.horizontal.3").foregroundStyle(panel ? accent : .white)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Show or hide adjustments")
-            Menu {
-                if let result = output {
-                    let w = sourcePhoto?.width ?? result.width
-                    let h = sourcePhoto?.height ?? result.height
-                    if sourcePhoto != nil {
-                        Button("Save preview PNG · \(result.width) × \(result.height)") {
-                            save(result, as: .png, previewOnly: true)
-                        }
-                    }
-                    Section("Full size · \(w) × \(h) · sRGB") {
-                        Button("Save JPEG") { save(result, as: .jpeg) }
-                        Button("Save PNG") { save(result, as: .png) }
-                    }
-                    .disabled(w > 50_000_000 / h)
-                    if w > 50_000_000 / h { Text("Over 50 MP · preview only") }
-                    let image = Image(decorative: result, scale: 1)
-                    ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) { Text("Share preview") }
+        let wide = width >= 590
+        let compact = width < 410
+        return HStack(spacing: wide ? 6 : 0) {
+            tool(lang("Projects", "返回项目"), "chevron.left", "editor.back") {
+                completeEdit(back)
+            }.keyboardShortcut(.cancelAction)
+            if wide {
+                Menu { importActions } label: {
+                    Image(systemName: "photo.on.rectangle").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-            } label: {
-                Text("Save").font(.subheadline.bold()).padding(.horizontal, width < 540 ? 6 : 14).padding(.vertical, 6)
-                    .background(accent, in: Capsule())
-            }.disabled(original || completed != settings || output == nil)
+                .accessibilityLabel(lang("Open", "导入照片")).accessibilityIdentifier("editor.import")
+            }
+            if !compact {
+                tool(lang("Undo", "撤销"), "arrow.uturn.backward", "editor.undo") { history.undo() }
+                    .disabled(!history.canUndo).keyboardShortcut("z", modifiers: .command)
+                tool(lang("Redo", "重做"), "arrow.uturn.forward", "editor.redo") { history.redo() }
+                    .disabled(!history.canRedo).keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            Spacer(minLength: 0)
+            if wide && !adjusting && completed != settings { ProgressView().controlSize(.small) }
+            compareButton
+            gridButton
+            if wide {
+                tool(lang("Show or hide film stocks", "显示或隐藏胶片栏"), "film", "editor.films",
+                     lit: strip) { strip.toggle() }
+                adjustmentsButton
+                tool(lang("Settings", "设置"), "gearshape", "editor.settings", action: preferences)
+            } else {
+                adjustmentsButton
+                Menu {
+                    if compact {
+                        Button(lang("Undo", "撤销")) { history.undo() }.disabled(!history.canUndo)
+                        Button(lang("Redo", "重做")) { history.redo() }.disabled(!history.canRedo)
+                    }
+                    Button(lang("Show or hide film stocks", "显示或隐藏胶片栏")) { strip.toggle() }
+                    Button(lang("Settings", "设置"), action: preferences)
+                    Divider()
+                    importActions
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                }.accessibilityLabel(lang("More", "更多"))
+            }
+            exportMenu(wide: wide)
         }
-        .labelStyle(.iconOnly).foregroundStyle(.white)
-        .padding(.horizontal, width < 540 ? 2 : 16).frame(height: 46)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, wide ? 16 : 4).frame(height: 50)
+    }
+
+    private func exportMenu(wide: Bool) -> some View {
+        Menu {
+            if let result = output {
+                let w = project.original.width
+                let h = project.original.height
+                Button(lang("Save preview PNG", "保存预览 PNG") + " · \(result.width) × \(result.height)") {
+                    save(result, as: .png, previewOnly: true)
+                }
+                Section(lang("Full size", "原尺寸") + " · \(w) × \(h) · sRGB") {
+                    Button(lang("Save JPEG", "保存 JPEG")) { save(result, as: .jpeg) }
+                    Button(lang("Save PNG", "保存 PNG")) { save(result, as: .png) }
+                }
+                .disabled(w > 50_000_000 / h)
+                if w > 50_000_000 / h { Text(lang("Over 50 MP · preview only", "超出 5000 万像素，仅可保存预览")) }
+                let image = Image(decorative: result, scale: 1)
+                ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) { Text(lang("Share preview", "分享预览图")) }
+            }
+        } label: {
+            Text(lang("Save", "导出")).font(.subheadline.bold()).padding(.horizontal, wide ? 15 : 9).padding(.vertical, 7)
+                .background(accent, in: Capsule()).foregroundStyle(.black).frame(minHeight: 44)
+        }
+        .accessibilityIdentifier("editor.export")
+        .disabled(adjusting || completed != settings || output == nil)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                toolbar(width: geo.size.width).overlay {
-                    if geo.size.width > 740 {
-                        Text("Emulsion").font(.subheadline.weight(.semibold)).allowsHitTesting(false)
-                    }
-                }
-            }.frame(height: 46)
+                toolbar(width: geo.size.width)
+            }.frame(height: 50)
             GeometryReader { geo in
                 let wide = geo.size.width >= 760 && geo.size.width > geo.size.height
                 let rail: CGFloat = wide && panel ? 266 : 0
@@ -827,41 +876,81 @@ struct ContentView: View {
         .overlay {
             if comparing { comparisonOverlay }
         }
-        .onChange(of: settings) { _, _ in original = false }
-        .onChange(of: settings.revision) { _, _ in zoomed = false; thumbs = [:] }
+        .onChange(of: settled) { _, value in
+            if let value { _ = persist(value) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { editing(false); _ = persist(settings) }
+        }
+        .onChange(of: panel) { _, showing in if !showing { editing(false) } }
         .sheet(item: $inspectStock) { film in FilmInfo(film: film, mode: settings.grade.printBalance) }
+        .statusBarHidden(true)
         .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
-            Button("OK") { message = "" }
+            Button(lang("OK", "好")) { message = "" }
         } message: { Text(message) }
-        .disabled(saving != nil || importing)
+        .disabled(saving != nil)
         .overlay {
-            if saving != nil || importing {
+            if saving != nil {
                 VStack(spacing: 12) {
-                    ProgressView(importing ? "Opening photo…" : "Preparing export…")
-                    if saving != nil { Button("Cancel") { saving?.cancel() } }
+                    ProgressView(lang("Preparing export…", "正在准备导出…"))
+                    if saving != nil { Button(lang("Cancel", "取消")) { saving?.cancel() } }
                 }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
             }
         }
         .fileExporter(isPresented: $showSave, document: document, contentType: format,
                       defaultFilename: "Emulsion") { result in
-            if case .failure(let error) = result { message = error.localizedDescription }
+            if case .failure(let error) = result { message = lang.explain(error) }
         }
         .onChange(of: showSave) { _, active in if !active { document = nil } }
         .onDisappear { saving?.cancel() }
-        .task(id: settings) {
-            guard let source = input else { return }
+        .task(id: adjusting) {
+            if adjusting { await streamDrafts() }
+        }
+        .task(id: settled) {
+            guard let params = settled else { return }
+            await finishPreview(params)
+        }
+    }
+
+    // One draft worker at a time. A long drag may replace pending states but
+    // never cancels a frame just because another slider tick arrived.
+    private func streamDrafts() async {
+        var previous: Settings?
+        let source = project.draft
+        while adjusting && !Task.isCancelled {
             let params = settings
-            do { try await Task.sleep(nanoseconds: 80_000_000) } catch { return }
-            let job = Task.detached(priority: .userInitiated) {
-                Studio.render(source, shift: params.shift, ev: params.ev, green: params.green, blue: params.blue, grade: params.grade)
+            if previous == params {
+                do { try await Task.sleep(nanoseconds: 8_000_000) } catch { return }
+                continue
             }
-            let result = await withTaskCancellationHandler(operation: { await job.value },
-                                                           onCancel: { job.cancel() })
-            guard !Task.isCancelled, settings == params else { return }
-            output = result; completed = params
+            let start = ContinuousClock.now
+            let job = Task.detached(priority: .userInitiated) { params.render(source) }
+            let result = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
+            guard adjusting, !Task.isCancelled else { return }
+            if let result {
+                output = result
+                completed = nil
+                #if targetEnvironment(simulator)
+                draftCount += 1
+                #endif
+            }
+            previous = params
+            do { try await Task.sleep(until: start.advanced(by: .milliseconds(24)), clock: .continuous) }
+            catch { return }
+        }
+    }
+
+    private func finishPreview(_ params: Settings) async {
+            let source = project.frame
+            let job = Task.detached(priority: .userInitiated) { params.render(source) }
+            let result = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
+            guard !Task.isCancelled, !adjusting, settings == params else { return }
+            output = result
+            completed = result == nil ? nil : params
             #if targetEnvironment(simulator)
             if let result, smokeStep > 0 { await exerciseEditor(result); return }
-            if let result, params == .initial, ProcessInfo.processInfo.arguments.contains("--smoke-test") {
+            if let result, params == .initial, ProcessInfo.processInfo.arguments.contains("--smoke-test"),
+               !ProcessInfo.processInfo.arguments.contains("--interaction-test") {
                 guard Self.verifyPreview(result) else {
                     message = "Preview failed reference check."
                     return
@@ -896,6 +985,18 @@ struct ContentView: View {
                 inspectWideLayout = true
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 captureEditor("wide.png", wide: true)
+                splitView = true
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                captureEditor("split.png", wide: true)
+                func canvas(in view: UIView) -> PhotoViewport? {
+                    if let v = view as? PhotoViewport { return v }
+                    for child in view.subviews { if let v = canvas(in: child) { return v } }
+                    return nil
+                }
+                let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first!
+                let view = canvas(in: scene.windows.first(where: { $0.isKeyWindow })!)!
+                view.verifyInteraction()
+                splitView = false
                 openComparison()
                 for _ in 0..<240 {
                     if compared { break }
@@ -928,46 +1029,28 @@ struct ContentView: View {
             #endif
             if result == nil {
                 if let film = settings.grade.stock, film.profile == nil || (!film.mono && settings.grade.printBalance != .classic && OpticalPrint.load(film, settings.grade.printBalance) == nil) {
-                    message = "Film or print data unavailable. Choose a different mode or reinstall the complete app."
+                    message = lang("Film or print data unavailable. Choose a different mode or reinstall the complete app.", "胶片或印相数据不可用，请尝试其他模式或重新安装完整应用。")
                 } else {
-                    message = "Preview unavailable. Try a smaller photo or reset the adjustments."
+                    message = lang("Preview unavailable. Try a smaller photo or reset the adjustments.", "无法生成预览。请重置调整或尝试尺寸较小的照片。")
                 }
             }
-        }
-        .task(id: selection) {
-            guard let item = selection else { return }
-            importing = true
-            defer { importing = false; if selection == item { selection = nil } }
-            do {
-                guard let bytes = try await item.loadTransferable(type: Data.self) else { throw PhotoError.decode }
-                try Task.checkCancellation()
-                let (photo, frame) = try await Task.detached(priority: .userInitiated) {
-                    let source = try PhotoSource(bytes)
-                    return (source, try source.decode(preview: true))
-                }.value
-                try Task.checkCancellation()
-                sourcePhoto = photo
-                message = ""; input = frame; output = nil; original = false
-                history.changePhoto()
-            } catch {
-                if !Task.isCancelled { message = error.localizedDescription }
-            }
-        }
     }
 }
 
 private struct PrintSelector: View {
+    @Environment(\.appLanguage) private var lang
     @Binding var mode: PrintMode
     var body: some View {
-        Picker("Color print balance", selection: $mode) {
+        Picker(lang("Color print balance", "彩色印相平衡"), selection: $mode) {
             ForEach(PrintMode.allCases, id: \.self) { item in
-                Text(item.label).tag(item).accessibilityLabel(item.title)
+                Text(item.short(lang)).tag(item).accessibilityLabel(item.heading(lang))
             }
         }.pickerStyle(.segmented)
     }
 }
 
 private struct FilmComparison: View {
+    @Environment(\.appLanguage) private var lang
     let active: FilmStock?
     let exposure: Double
     @Binding var mode: PrintMode
@@ -985,7 +1068,7 @@ private struct FilmComparison: View {
                     if let frame = frames[film] {
                         Image(decorative: frame, scale: 1).resizable().scaledToFit()
                     } else if loaded {
-                        Label("Unavailable", systemImage: "exclamationmark.triangle").font(.caption)
+                        Label(lang("Unavailable", "暂不可用"), systemImage: "exclamationmark.triangle").font(.caption)
                     } else {
                         ProgressView()
                     }
@@ -1010,7 +1093,7 @@ private struct FilmComparison: View {
         }
         .buttonStyle(.plain)
         .disabled(frames[film] == nil)
-        .accessibilityLabel("Use \(film.maker) \(film.name)")
+        .accessibilityLabel(lang("Use ", "应用") + "\(film.maker) \(film.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -1021,14 +1104,14 @@ private struct FilmComparison: View {
             let height = max(60, (geo.size.height - 104 - 3 * gap) / 2)
             VStack(spacing: gap) {
                 HStack(spacing: 10) {
-                    if geo.size.width >= 575 { Text("Compare films").font(.headline) }
+                    if geo.size.width >= 575 { Text(lang("Compare films", "对比胶片")).font(.headline) }
                     Spacer(minLength: 0)
                     PrintSelector(mode: $mode).frame(maxWidth: 314)
                     Spacer(minLength: 0)
                     if geo.size.width >= 680 {
                         Text(String(format: "%+.2f EV", exposure)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                     }
-                    Button("Cancel", action: cancel).frame(minHeight: 44).keyboardShortcut(.cancelAction)
+                    Button(lang("Cancel", "取消"), action: cancel).frame(minHeight: 44).keyboardShortcut(.cancelAction)
                 }.frame(height: 48)
                 HStack(spacing: gap) {
                     tile(.portra, width: width, height: height)
@@ -1038,7 +1121,7 @@ private struct FilmComparison: View {
                     tile(.pro400h, width: width, height: height)
                     tile(.hp5, width: width, height: height)
                 }
-                Text(mode.detail + " Tap a film to apply.")
+                Text(mode.explanation(lang) + lang(" Tap a film to apply.", "点按任意胶片即可应用。"))
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(height: 44)
             }.padding(.horizontal, gap)
@@ -1049,6 +1132,7 @@ private struct FilmComparison: View {
 }
 
 private struct Spectrum: View {
+    @Environment(\.appLanguage) private var lang
     let peaks: [Double]
     let layer: Int
     @Binding var value: Double
@@ -1079,13 +1163,14 @@ private struct Spectrum: View {
                 editing(true)
                 value = 380 + 400 * Double(event.location.x / max(1,geo.size.width))
             }.onEnded { _ in editing(false) })
-        }.accessibilityLabel("Layer sensitivities from 380 to 780 nanometers")
+        }.accessibilityLabel(lang("Layer sensitivities from 380 to 780 nanometers", "380 至 780 纳米的感光层响应曲线"))
         .onChange(of: dragging) { _, active in if !active { editing(false) } }
         .onDisappear { if dragging { editing(false) } }
     }
 }
 
 private struct BalanceWheel: View {
+    @Environment(\.appLanguage) private var lang
     @Binding var grade: Grade
     let editing: (Bool) -> Void
     @GestureState private var dragging = false
@@ -1112,7 +1197,7 @@ private struct BalanceWheel: View {
                 grade.y = y/scale
             }.onEnded { _ in editing(false) })
             .position(x: geo.size.width/2, y: geo.size.height/2)
-        }.accessibilityLabel("Color balance")
+        }.accessibilityLabel(lang("Color balance", "色彩平衡"))
         .onChange(of: dragging) { _, active in if !active { editing(false) } }
         .onDisappear { if dragging { editing(false) } }
     }

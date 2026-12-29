@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import CoreImage
 import UniformTypeIdentifiers
 
 struct PhotoFile: FileDocument {
@@ -16,12 +17,13 @@ struct PhotoFile: FileDocument {
 }
 
 enum PhotoError: LocalizedError {
-    case decode, size, render, encode
+    case decode, size, render, encode, raw
     var errorDescription: String? {
         switch self {
         case .decode: return "Could not read this photo. Try a local JPEG, HEIC or PNG."
         case .size: return "Full-size export supports up to 50 megapixels. You can still share the preview."
         case .render: return "Not enough memory to render this photo."
+        case .raw: return "This RAW file could not be developed on this version of iPadOS."
         case .encode: return "Could not encode the image."
         }
     }
@@ -31,29 +33,84 @@ struct PhotoSource {
     let data: Data
     let width: Int
     let height: Int
-    init(_ bytes: Data) throws {
-        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let w = info[kCGImagePropertyPixelWidth] as? Int,
-              let h = info[kCGImagePropertyPixelHeight] as? Int, min(w,h) > 0 else { throw PhotoError.decode }
-        let rotated = (info[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
-        width = rotated ? h : w
-        height = rotated ? w : h
+    let isRAW: Bool
+
+    // Use the actual content type whenever possible. Only Files supplies a
+    // trustworthy extension hint. A RAW request must never use its embedded JPEG.
+    init(_ bytes: Data, rawHint: Bool = false) throws {
+        let source = CGImageSourceCreateWithData(bytes as CFData, nil)
+        let kind = source.flatMap { CGImageSourceGetType($0) }.flatMap { UTType($0 as String) }
+        let info = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        let raw = rawHint || kind?.conforms(to: .rawImage) == true || info?[kCGImagePropertyDNGDictionary] != nil
+        if raw {
+            guard let filter = CIRAWFilter(imageData: bytes, identifierHint: nil),
+                  let image = filter.outputImage else { throw PhotoError.raw }
+            let extent = image.extent.integral
+            guard !extent.isEmpty, !extent.isInfinite, !extent.isNull,
+                  extent.width <= 150_000, extent.height <= 150_000 else { throw PhotoError.raw }
+            width = Int(extent.width)
+            height = Int(extent.height)
+        } else {
+            guard let info, let w = info[kCGImagePropertyPixelWidth] as? Int,
+                  let h = info[kCGImagePropertyPixelHeight] as? Int,
+                  min(w,h) > 0, max(w,h) <= 150_000 else { throw PhotoError.decode }
+            let rotated = (info[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
+            width = rotated ? h : w
+            height = rotated ? w : h
+        }
+        isRAW = raw
         data = bytes
+    }
+
+    private static let rawContext = CIContext(options: [.cacheIntermediates: false])
+    private func develop(edge: Int) throws -> CGImage {
+        guard let filter = CIRAWFilter(imageData: data, identifierHint: nil),
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw PhotoError.raw }
+        // CIRAWFilter supplies the oriented image and native camera defaults.
+        let scale = min(1, CGFloat(edge) / CGFloat(max(width, height)))
+        if scale < 1 { filter.scaleFactor = Float(scale) }
+        guard let image = filter.outputImage else { throw PhotoError.raw }
+        let bounds = image.extent.integral
+        guard !bounds.isInfinite, !bounds.isEmpty, !bounds.isNull,
+              max(bounds.width, bounds.height) <= CGFloat(edge) + 8,
+              let result = Self.rawContext.createCGImage(image, from: bounds, format: .RGBA8, colorSpace: space)
+        else { throw PhotoError.raw }
+        return result
     }
 
     func decode(preview: Bool) throws -> CGImage {
         if !preview && width > 50_000_000 / height { throw PhotoError.size }
         let edge = max(width,height)
+        let limit = preview ? min(2048,edge) : edge
+        if isRAW {
+            let image = try develop(edge: limit)
+            guard preview || (image.width == width && image.height == height) else { throw PhotoError.raw }
+            return image
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: preview ? min(1024,edge) : edge
+            kCGImageSourceThumbnailMaxPixelSize: limit
         ]
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary),
               preview || (image.width == width && image.height == height) else { throw PhotoError.decode }
         return image
+    }
+
+    static func reduced(_ source: CGImage, edge: Int) throws -> CGImage {
+        let ratio = Double(edge) / Double(max(source.width,source.height))
+        if ratio >= 1 { return source }
+        let w = max(1, Int((Double(source.width) * ratio).rounded()))
+        let h = max(1, Int((Double(source.height) * ratio).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw PhotoError.render }
+        context.interpolationQuality = .medium
+        context.draw(source, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let result = context.makeImage() else { throw PhotoError.render }
+        return result
     }
 
     static func encode(_ image: CGImage, type: UTType) throws -> Data {
@@ -105,7 +162,7 @@ extension PhotoSource {
         CGImageDestinationAddImage(dst, image, metadata as CFDictionary)
         guard CGImageDestinationFinalize(dst) else { throw PhotoError.encode }
         let src = try PhotoSource(bytes as Data)
-        guard try src.decode(preview: true).height == 1024 else { throw PhotoError.decode }
+        guard try src.decode(preview: true).height == 1200 else { throw PhotoError.decode }
         let finish = Grade(contrast: 0.2, protection: 0.8, grain: 0.4, halation: 0.6)
         let preview = try src.decode(preview: true)
         guard let graded = Studio.render(preview, shift: 0, ev: 0, grade: finish) else { throw PhotoError.render }

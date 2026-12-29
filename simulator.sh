@@ -19,10 +19,10 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)
-for name in preview-ready portrait-ready film-ready wide.png comparison.png curves.png mono.png finish.png stocks.png film.rgb print.rgb neutral.png; do
+for name in projects.png settings.png empty.png split.png preview-ready portrait-ready film-ready wide.png comparison.png curves.png mono.png finish.png stocks.png film.rgb print.rgb neutral.png; do
   rm -f "$container/tmp/$name"
 done
-xcrun simctl launch "$device" "$bundle" --smoke-test
+xcrun simctl launch "$device" "$bundle" --smoke-test -preferences.interfaceLanguage simplified
 for i in {1..180}; do
   if test -f "$container/tmp/preview-ready"; then
     grep -F "History + pixel replay + JPEG + PNG verified." "$container/tmp/preview-ready"
@@ -34,6 +34,10 @@ for i in {1..180}; do
       sleep 1
     done
     grep -F "Stock selection, preserved edits and undo verified." "$container/tmp/film-ready"
+    for item in empty projects settings split; do
+      cp "$container/tmp/$item.png" "$item.png"
+    done
+    cp tests/print-oracle.rgb print-oracle.rgb
     cp "$container/tmp/film.rgb" film.rgb
     cp "$container/tmp/print.rgb" print.rgb
     cp "$container/tmp/neutral.png" neutral.png
