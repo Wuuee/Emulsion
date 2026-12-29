@@ -58,7 +58,7 @@ class TestFilmStocks(unittest.TestCase):
             "kodak_portra_400.json": "46a220413732d06e6303fa9875f9dcae4463963450467b278c818187830e07db",
             "kodak_ektar_100.json": "a4b31000f8c7ce218a022f4e11f9da15bf4ed3727e15ae0fd7f68ddbfc5bbcfd",
             "fujifilm_pro_400h.json": "98b4a52b16f474df70349f6c45015136638e4468988c181803a4a7a6a2b913d3",
-            "ilford_hp5_plus_400.json": "5467a9c56ec0e95a2be7685f3f93717b4eb376503ac95ef04382e5940bc17e97",
+            "ilford_hp5_plus_400.json": "6a01776c6b1514d3e77563b49f41f2c04ecf5b2b6ae9b5147d30ca97e94f58eb",
         }
         for filename, digest in digests.items():
             self.assertEqual(hashlib.sha256((DATA / filename).read_bytes()).hexdigest(), digest)
@@ -70,6 +70,23 @@ class TestFilmStocks(unittest.TestCase):
             sens, density = profile(name)
             self.assertEqual(sens.shape, (81, 3))
             self.assertTrue((np.diff(density, axis=0) >= 0).all())
+
+    def test_hp5_characteristic_and_wedge_fit(self):
+        # Separate readings from the ILFORD Nov 2018 chart (p. 5), excluded
+        # from fitting. These check transcription, not accuracy vs a real scan.
+        readings = np.array([
+            (.380,.177), (.873,.229), (1.146,.295), (1.418,.420), (1.743,.610),
+            (2.029,.814), (2.327,1.004), (2.678,1.228), (2.924,1.385),
+            (3.301,1.629), (3.574,1.806), (3.911,2.010), (4.106,2.135)])
+        sens, density = profile("ilford_hp5_plus_400")
+        relative = np.linspace(-1,6,len(density))
+        estimated = np.interp(readings[:,0], relative, density[:,0])
+        error = abs(estimated - readings[:,1])
+        self.assertLess(error.max(), .020)
+        self.assertLess(error.mean(), .010)
+        self.assertTrue((sens[np.arange(380,781,5) >= 660] == 0).all())
+        np.testing.assert_allclose(sens[[4,14,24,34,44,54],0],
+                                   [.68,.82,.78,.94,.91,.15], atol=.04)
 
     def test_model_identity(self):
         patches = Image.new("RGB", (1,1), (182,64,34))

@@ -50,6 +50,7 @@ jobs:
             stocks.png
             comparison.png
             curves.png
+            mono.png
             film.rgb
             film-report.txt
           if-no-files-found: error

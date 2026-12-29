@@ -31,10 +31,14 @@ https://www.ilfordphoto.com/amfile/file/download/file/1903/product/691/
 The wedge spectrogram is for tungsten light at 2850 K. The vertical scale
 is treated as a relative linear weight, without a calibrated illumination
 correction. Interpolate wedge_relative on wedge_nm and set zero beyond
-656 nm. For ILFOTEC HC 1+31, 6.5 minutes at 20 C, the toe model uses
+657 nm. For ILFOTEC HC 1+31, 6.5 minutes at 20 C, the toe model uses
 x = clamp(relative log H + 2, 0, 4.1)
-D = 0.17 + 0.61 * 0.18 * ln(1 + exp((x - 1) / 0.18)).
-This is a fit against chart landmarks, not a manufacturer data file.
+D = 0.177 + 0.647 * 0.196 * ln(1 + exp((x - 1.06) / 0.196)).
+Build 14: Codex refit these four coefficients by least squares on 13
+landmarks, checked against 13 separate readings from the same printed plot,
+and refined the wedge weights. The allowed maximum density deviation on
+the check set is 0.02. This checks digitization of this chart only.
+The values above are estimated model parameters, not a vendor data file.
 
 Film names identify the modeled products. No manufacturer affiliation,
 endorsement or exact reproduction is implied.

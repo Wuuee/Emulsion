@@ -1,12 +1,19 @@
-# Emulsion 1.1 · iPad build 13
+# Emulsion 1.1 · iPad build 14
 
 ## Film stocks
 
 The bottom strip compares Kodak Portra 400, Kodak Ektar 100, Fujifilm Pro 400H and ILFORD HP5 Plus. The first launch uses Portra 400. Switching stocks preserves the current exposure and finish, and is a single undo step. Tap the square grid button or Compare four films in the panel to see the four full previews together. Tap one to use it, or cancel to return without editing. The contact sheet uses the current input preview, independent of the small strip thumbnails, and is discarded when closed. Tap the current film name for the sensitivity and density graphs, approximation notes and source. Reset clears adjustments on the active film. HP5 keeps color controls in memory for a return to color. Studio looks in the adjustment panel keeps the eight synthetic recipes, including the original editable layer peaks. Choosing a Studio look replaces the adjustments. Old recipes with no stock ID stay in Studio.
 
-Three reduced color profiles are derived from [spektrafilm by Andrea Volpato](https://github.com/andreavolpato/spektrafilm), © 2026. Modified for Emulsion by Codex. The derived profiles remain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [change log](Emulsion.swiftpm/FilmData/CHANGELOG.txt) and [license](Emulsion.swiftpm/FilmData/SPEKTRAFILM_LICENSE.txt). HP5 uses our separate fit to the [ILFORD technical sheet](https://www.ilfordphoto.com/amfile/file/download/file/1903/product/691/), pp. 1 and 5. The app includes no SpektraLab product profile, branding or source code.
+Three reduced color profiles are derived from [spektrafilm by Andrea Volpato](https://github.com/andreavolpato/spektrafilm), © 2026. Modified for Emulsion by Codex. The derived profiles remain [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). See [change log](Emulsion.swiftpm/FilmData/CHANGELOG.txt) and [license](Emulsion.swiftpm/FilmData/SPEKTRAFILM_LICENSE.txt). HP5 uses our separate fit to the [ILFORD technical sheet](https://www.ilfordphoto.com/amfile/file/download/file/1903/product/691/), pp. 1 and 5. Build 14 refits the HP5 characteristic and checks 13 held-out readings from the same printed curve. This measures digitization fidelity only. The app includes no SpektraLab product profile, branding or source code.
 
 Codex implemented the profile conversion, approximate HP5 model, Swift renderer, UI integration, four-up comparison, tests, sample comparisons, packaging and notes for this AI-assisted iteration. Keep this record and the third-party notices. Independent contest authorship has not been established.
+
+## From the stock to the display
+
+- Each layer has 81 points from 380 to 780 nm, 5 nm apart. The three color negatives use base-10 log sensitivity. The HP5 fit uses relative heights of a tungsten wedge and a single characteristic. ISO is descriptive because the input is treated as already metered.
+- Decode sRGB and distribute each primary with normalized Gaussian weights centered at 620, 535 and 430 nm, width 26 nm. An equal-energy reference and trapezoidal integration give each layer a weighted exposure. Projection is precomputed because the basis is fixed.
+- Add EV in exposure space. Interpolate each negative density on a 256-point axis from −3 to +4 relative log exposure, centered on 18% gray. A running maximum removes slight reversals at the data tails. A common display conversion per channel maps the density difference to a positive. With layer slope k, F(D) = 10^(k·(D−Dmin)) − 1. The positive linear value is 0.003 + 0.177·F(D)/F(Dmid). The color slopes are 1.76, 1.87 and 1.57 for **all** three color negatives. The monochrome slope is 1.54. The sRGB encoding, contrast and shoulder follow. Film finishes are optional.
+- This is an RGB approximation with an invented display conversion. There is no measured scanner or optical print calibration, spectral scene recovery, dye transmission, developer kinetics or full SpektraLab pipeline. A numerical match with the independent reference measures implementation consistency only.
 
 ## Daily builds
 
@@ -15,7 +22,7 @@ Open Emulsion.xcodeproj in Xcode 27 or use GitHub Actions → Emulsion checks �
 - Device: bash device.sh builds Release for generic iOS with the iPhoneOS SDK, arm64 and iPad family 2. The runner checks the Xcode major version and records the toolchain, SDK and commit. The xcode-27 runner can receive patch updates.
 - Download Emulsion-iPadOS-arm64-Release-UNSIGNED within 14 days. Unzip the Actions wrapper, then unpack the inner .xcarchive.zip on a Mac. verification.txt gives the SHA-256 of the inner ZIP. The workflow reopens that ZIP and checks the Mach-O platform, CPU, bundle metadata and absence of signing. This archive cannot be installed directly. Changing the extension to .ipa will not sign it.
 - Windows: download the separate Emulsion-iPadOS-IPA-UNSIGNED artifact and extract the outer ZIP once. Run Get-FileHash .\Emulsion-iPadOS-arm64-Release-UNSIGNED.ipa -Algorithm SHA256 in PowerShell and compare with the .sha256 file before signing. The IPA wraps Payload/Emulsion.app from this same checked device archive. It still needs authorized signing and provisioning before installation. CI verifies the unpacked files against the archive, checks platform and permissions, and reports any bundled extensions. No signing accounts or profiles enter CI. Requested retention is 60 days, subject to repository limits.
-- Regression: bash simulator.sh builds the shared native scheme in Debug and launches the sample on an iPad simulator. On local macOS set RUNNER_TEMP to a writable temporary directory. The ipad-preview artifact contains preview.png, landscape.png, finish.png, stocks.png, comparison.png, curves.png, film.rgb and film-report.txt. The separate Linux job runs the film and Studio reference checks.
+- Regression: bash simulator.sh builds the shared native scheme in Debug and launches the sample on an iPad simulator. On local macOS set RUNNER_TEMP to a writable temporary directory. The ipad-preview artifact contains preview.png, landscape.png, finish.png, stocks.png, comparison.png, curves.png, mono.png, film.rgb and film-report.txt. The separate Linux job runs the film and Studio reference checks.
 - Backup: Emulsion-playground contains the Swift Playground sources and FilmData resources. Both targets use App.swift, Studio.swift, PhotoIO.swift, FilmStock.swift and FilmInfo.swift directly. Keep project target membership in sync when adding files. Package.swift stays outside the native target.
 
 ## Run on your iPad
@@ -26,7 +33,7 @@ For personal development on a trusted Mac, sign in to Xcode yourself, choose Emu
 
 Codex authored the Xcode project, shared scheme, unsigned device/archive and IPA packaging checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
 
-## Playground backup · build 13
+## Playground backup · build 14
 
 Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Start offline with the generated sample. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight legacy Studio looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
 

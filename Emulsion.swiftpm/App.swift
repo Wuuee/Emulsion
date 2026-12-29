@@ -325,7 +325,7 @@ struct ContentView: View {
         try! image.pngData()!.write(to: file, options: .atomic)
     }
 
-    private func exerciseEditor(_ frame: CGImage) {
+    private func exerciseEditor(_ frame: CGImage) async {
         let pixels = frame.dataProvider!.data! as Data
         switch smokeStep {
         case 1:
@@ -352,6 +352,8 @@ struct ContentView: View {
                 precondition(pixels[p] == pixels[p+1] && pixels[p] == pixels[p+2])
             }
             smokeStep = 5
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            captureEditor("mono.png", wide: true)
             history.undo()
         case 5:
             precondition(settings.grade.stock == .ektar && pixels == smokePixels)
@@ -812,7 +814,7 @@ struct ContentView: View {
             guard !Task.isCancelled, settings == params else { return }
             output = result; completed = params
             #if targetEnvironment(simulator)
-            if let result, smokeStep > 0 { exerciseEditor(result); return }
+            if let result, smokeStep > 0 { await exerciseEditor(result); return }
             if let result, params == .initial, ProcessInfo.processInfo.arguments.contains("--smoke-test") {
                 guard Self.verifyPreview(result) else {
                     message = "Preview failed reference check."
