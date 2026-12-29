@@ -48,6 +48,8 @@ jobs:
             landscape.png
             finish.png
             stocks.png
+            comparison.png
+            curves.png
             film.rgb
             film-report.txt
           if-no-files-found: error

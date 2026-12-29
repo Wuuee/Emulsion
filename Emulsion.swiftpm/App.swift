@@ -303,11 +303,27 @@ struct ContentView: View {
     @State private var showSpectrum = false
     @State private var thumbs: [FilmStock: CGImage] = [:]
     @State private var inspectStock: FilmStock?
+    @State private var comparing = false
+    @State private var comparisons: [FilmStock: CGImage] = [:]
+    @State private var compared = false
     @GestureState private var holding = false
     @State private var zoomed = false
     #if targetEnvironment(simulator)
     @State private var smokeStep = 0
     @State private var smokePixels = Data()
+
+    private func captureEditor(_ name: String, wide: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) else { fatalError("No editor window") }
+        let safe = window.safeAreaLayoutGuide.layoutFrame
+        let box = wide ? CGRect(x: safe.midX-490, y: safe.midY-350, width: 980, height: 700) : window.bounds
+        let image = UIGraphicsImageRenderer(size: box.size).image { ctx in
+            ctx.cgContext.translateBy(x: -box.minX, y: -box.minY)
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(name)
+        try! image.pngData()!.write(to: file, options: .atomic)
+    }
 
     private func exerciseEditor(_ frame: CGImage) {
         let pixels = frame.dataProvider!.data! as Data
@@ -329,7 +345,7 @@ struct ContentView: View {
                 try data.write(to: destination, options: .atomic)
             } catch { fatalError("Replay PNG failed: \(error)") }
             smokeStep = 4
-            chooseFilm(.hp5)
+            openComparison()
         case 4:
             precondition(settings.grade.stock == .hp5 && settings.ev == 0.5 && pixels != smokePixels)
             for p in stride(from: 0, to: pixels.count, by: 4) {
@@ -340,7 +356,7 @@ struct ContentView: View {
         case 5:
             precondition(settings.grade.stock == .ektar && pixels == smokePixels)
             let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("film-ready")
-            try! "Stock selection, preserved edits and undo verified.".write(to: marker, atomically: true, encoding: .utf8)
+            try! "Stock selection, preserved edits and undo verified. Contact sheet matched preview before and after editing.".write(to: marker, atomically: true, encoding: .utf8)
             smokeStep = 6
         default: break
         }
@@ -446,17 +462,58 @@ struct ContentView: View {
                 UIImage(cgImage: source).draw(in: CGRect(origin: .zero, size: size))
             }
             guard let image = small.cgImage else { return }
-            let job = Task.detached(priority: .utility) {
-                var result: [FilmStock: CGImage] = [:]
-                for film in FilmStock.allCases {
-                    if Task.isCancelled { break }
-                    result[film] = params.choosing(film).render(image)
-                }
-                return result
-            }
-            let frames = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
+            let frames = await Self.renderStocks(image, params)
             if !Task.isCancelled, settings.comparison == params { thumbs = frames }
         }
+    }
+
+    private static func renderStocks(_ image: CGImage, _ params: Settings) async -> [FilmStock: CGImage] {
+        let job = Task.detached(priority: .userInitiated) {
+            var frames: [FilmStock: CGImage] = [:]
+            for film in FilmStock.allCases {
+                if Task.isCancelled { break }
+                frames[film] = params.choosing(film).render(image)
+            }
+            return frames
+        }
+        return await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
+    }
+
+    private func openComparison() {
+        guard input != nil, !comparing else { return }
+        comparisons.removeAll()
+        compared = false
+        original = false
+        comparing = true
+    }
+
+    private func closeComparison(_ film: FilmStock? = nil) {
+        comparing = false
+        comparisons.removeAll()
+        compared = false
+        if let film { chooseFilm(film) }
+    }
+
+    private var comparisonOverlay: some View {
+        let snapshot = settings.comparison
+        return FilmComparison(active: settings.grade.stock, exposure: settings.ev,
+                              frames: comparisons, loaded: compared,
+                              select: { closeComparison($0) }, cancel: { closeComparison() })
+            .task(id: snapshot) {
+                guard let source = input else { return }
+                let frames = await Self.renderStocks(source, snapshot)
+                guard !Task.isCancelled, comparing, settings.comparison == snapshot else { return }
+                comparisons = frames
+                compared = true
+                #if targetEnvironment(simulator)
+                if smokeStep == 4 {
+                    precondition(frames.count == FilmStock.allCases.count)
+                    let restored = frames[.ektar]!.dataProvider!.data! as Data
+                    precondition(restored == smokePixels)
+                    closeComparison(.hp5)
+                }
+                #endif
+            }
     }
 
     private var studioMenu: some View {
@@ -567,6 +624,9 @@ struct ContentView: View {
                         Label("Studio Sensitivity", systemImage: "waveform.path").font(.footnote.bold())
                     }
                 }
+                Button(action: openComparison) {
+                    Label("Compare four films", systemImage: "square.grid.2x2").font(.footnote.bold())
+                }.frame(minHeight: 34).disabled(input == nil)
                 studioMenu.frame(minHeight: 32)
                 Divider()
                 HStack {
@@ -643,6 +703,12 @@ struct ContentView: View {
                 Image(systemName: "rectangle.lefthalf.inset.filled").foregroundStyle(original ? accent : .white)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Compare original")
+            if width >= 470 {
+                Button(action: openComparison) {
+                    Image(systemName: "square.grid.2x2")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.disabled(input == nil).accessibilityLabel("Compare four films")
+            }
             Button { strip.toggle() } label: {
                 Image(systemName: "film").foregroundStyle(strip ? accent : .white)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -708,6 +774,11 @@ struct ContentView: View {
         .frame(width: inspectWideLayout ? 980 : nil, height: inspectWideLayout ? 700 : nil)
         .background(Color(white: 0.055)).preferredColorScheme(.dark)
         .tint(accent)
+        .disabled(comparing)
+        .accessibilityHidden(comparing)
+        .overlay {
+            if comparing { comparisonOverlay }
+        }
         .onChange(of: settings) { _, _ in original = false }
         .onChange(of: settings.revision) { _, _ in zoomed = false; thumbs = [:] }
         .sheet(item: $inspectStock) { film in FilmInfo(film: film) }
@@ -763,23 +834,34 @@ struct ContentView: View {
                 precondition(thumbs.count == FilmStock.allCases.count)
                 try? "History + pixel replay + JPEG + PNG verified. \(stats) Rendered: \(result.width)x\(result.height)".write(to: marker, atomically: true, encoding: .utf8)
                 let captured = marker.deletingLastPathComponent().appendingPathComponent("portrait-ready")
-                for _ in 0..<200 {
+                // A busy simulator can take over 30 seconds to return its first screenshot.
+                for _ in 0..<1500 {
                     if FileManager.default.fileExists(atPath: captured.path) { break }
                     try? await Task.sleep(nanoseconds: 100_000_000)
                 }
                 precondition(FileManager.default.fileExists(atPath: captured.path))
+                inspectStock = .portra
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                captureEditor("curves.png", wide: false)
+                inspectStock = nil
+                try? await Task.sleep(nanoseconds: 700_000_000)
                 inspectWideLayout = true
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
-                   let window = scene.windows.first(where: { $0.isKeyWindow }) {
-                    let bounds = window.safeAreaLayoutGuide.layoutFrame
-                    let origin = CGPoint(x: bounds.midX - 490, y: bounds.midY - 350)
-                    let capture = UIGraphicsImageRenderer(size: CGSize(width: 980, height: 700)).image { ctx in
-                        ctx.cgContext.translateBy(x: -origin.x, y: -origin.y)
-                        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-                    }
-                    try? capture.pngData()?.write(to: marker.deletingLastPathComponent().appendingPathComponent("wide.png"), options: .atomic)
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                captureEditor("wide.png", wide: true)
+                openComparison()
+                for _ in 0..<240 {
+                    if compared { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
                 }
+                precondition(compared && comparisons.count == FilmStock.allCases.count)
+                let originalFrame = result.dataProvider!.data! as Data
+                let tile = comparisons[.portra]!.dataProvider!.data! as Data
+                precondition(originalFrame == tile)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                captureEditor("comparison.png", wide: true)
+                closeComparison()
+                precondition(!history.canUndo && !comparing && comparisons.isEmpty)
+                try? await Task.sleep(nanoseconds: 200_000_000)
                 smokeStep = 1
                 apply(Settings(ev: 0.5, grade: Grade(contrast: 0.2, protection: 0.85, grain: 0.55, halation: 0.75, stock: .ektar)))
             }
@@ -811,6 +893,84 @@ struct ContentView: View {
                 if !Task.isCancelled { message = error.localizedDescription }
             }
         }
+    }
+}
+
+private struct FilmComparison: View {
+    let active: FilmStock?
+    let exposure: Double
+    let frames: [FilmStock: CGImage]
+    let loaded: Bool
+    let select: (FilmStock) -> Void
+    let cancel: () -> Void
+
+    private func tile(_ film: FilmStock, width: CGFloat, height: CGFloat) -> some View {
+        let selected = film == active
+        return Button { select(film) } label: {
+            VStack(spacing: 0) {
+                ZStack {
+                    Color.black.opacity(0.42)
+                    if let frame = frames[film] {
+                        Image(decorative: frame, scale: 1).resizable().scaledToFit()
+                    } else if loaded {
+                        Label("Unavailable", systemImage: "exclamationmark.triangle").font(.caption)
+                    } else {
+                        ProgressView()
+                    }
+                }.frame(width: width, height: max(1, height-44))
+                HStack(spacing: 6) {
+                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+                    ViewThatFits(in: .horizontal) {
+                        Text("\(film.maker) \(film.name)").fixedSize()
+                        Text(film.name).lineLimit(1).minimumScaleFactor(0.72)
+                    }.font(.subheadline.bold())
+                    Spacer(minLength: 0)
+                    if width > 315 {
+                        Text("ISO \(film.iso)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                }.padding(.horizontal, 12).frame(width: width, height: 44)
+            }
+            .frame(width: width, height: height)
+            .background(Color(white: 0.125))
+            .clipShape(RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(frames[film] == nil)
+        .accessibilityLabel("Use \(film.maker) \(film.name)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let gap: CGFloat = geo.size.width >= 600 ? 14 : 7
+            let width = max(1, (geo.size.width - 3 * gap) / 2)
+            let height = max(60, (geo.size.height - 104 - 3 * gap) / 2)
+            VStack(spacing: gap) {
+                HStack(spacing: 10) {
+                    Text("Compare films").font(.headline)
+                    Spacer(minLength: 0)
+                    if geo.size.width >= 440 {
+                        Text(String(format: "%+.2f EV", exposure)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Button("Cancel", action: cancel).frame(minHeight: 44).keyboardShortcut(.cancelAction)
+                }.frame(height: 48)
+                HStack(spacing: gap) {
+                    tile(.portra, width: width, height: height)
+                    tile(.ektar, width: width, height: height)
+                }
+                HStack(spacing: gap) {
+                    tile(.pro400h, width: width, height: height)
+                    tile(.hp5, width: width, height: height)
+                }
+                Text("Tap a film to use it. Your adjustments stay in place.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .frame(height: 44)
+            }.padding(.horizontal, gap)
+        }
+        .background(Color(white: 0.055).ignoresSafeArea())
+        .accessibilityAction(.escape) { cancel() }
     }
 }
 

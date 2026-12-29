@@ -19,7 +19,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)
-for name in preview-ready portrait-ready film-ready wide.png finish.png stocks.png film.rgb; do
+for name in preview-ready portrait-ready film-ready wide.png comparison.png curves.png finish.png stocks.png film.rgb; do
   rm -f "$container/tmp/$name"
 done
 xcrun simctl launch "$device" "$bundle" --smoke-test
@@ -36,6 +36,8 @@ for i in {1..90}; do
     grep -F "Stock selection, preserved edits and undo verified." "$container/tmp/film-ready"
     cp "$container/tmp/film.rgb" film.rgb
     python3 verify_swift.py film.rgb | tee film-report.txt
+    cp "$container/tmp/comparison.png" comparison.png
+    cp "$container/tmp/curves.png" curves.png
     cp "$container/tmp/stocks.png" stocks.png
     cp "$container/tmp/wide.png" landscape.png
     cp "$container/tmp/finish.png" finish.png
