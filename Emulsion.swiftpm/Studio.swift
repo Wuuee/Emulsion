@@ -18,7 +18,82 @@ struct Grade: Equatable, Codable {
     }
 }
 
+// A bounded, image-relative bright-pass field. No full-frame Float buffers.
+private struct GlowField {
+    let width: Int
+    let height: Int
+    let scale: Int
+    let samples: [Float]
+
+    init?(_ pixels: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ linear: [Double], ev: Double) {
+        let step = max(1, (max(w,h) + 511) / 512)
+        let cols = (w + step - 1) / step, rows = (h + step - 1) / step
+        var a = [Float](repeating: 0, count: cols * rows)
+        let gain = exp2(ev)
+        for y in 0..<h {
+            if Task.isCancelled { return nil }
+            let offset = y / step * cols
+            for x in 0..<w {
+                let i = (y*w+x)*4
+                let l = 0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i+1])]
+                    + 0.0722 * linear[Int(pixels[i+2])]
+                a[offset + x/step] += Float(min(1, max(0, (l*gain - 0.58)/0.42)))
+            }
+        }
+        for y in 0..<rows {
+            for x in 0..<cols {
+                a[y*cols+x] /= Float(min(step,w-x*step) * min(step,h-y*step))
+            }
+        }
+        // Three separable boxes approximate a Gaussian. Clamp at image edges.
+        let radius = max(1, max(cols,rows) / 105)
+        var b = a
+        for _ in 0..<3 {
+            for horizontal in [true,false] {
+                let count = horizontal ? cols : rows
+                let stride = horizontal ? 1 : cols
+                for line in 0..<(horizontal ? rows : cols) {
+                    if Task.isCancelled { return nil }
+                    let base = horizontal ? line * cols : line
+                    func at(_ n: Int) -> Float { a[base + min(count-1,max(0,n))*stride] }
+                    var sum: Float = 0
+                    for k in -radius...radius { sum += at(k) }
+                    for n in 0..<count {
+                        b[base+n*stride] = sum / Float(2*radius+1)
+                        sum += at(n+radius+1) - at(n-radius)
+                    }
+                }
+                swap(&a,&b)
+            }
+        }
+        width = cols
+        height = rows
+        scale = step
+        samples = a
+    }
+
+    func light(_ x: Int, _ y: Int) -> Double {
+        let u = max(0, (Double(x)+0.5)/Double(scale)-0.5)
+        let v = max(0, (Double(y)+0.5)/Double(scale)-0.5)
+        let i = Int(u), j = Int(v), f = Float(u-Double(i)), g = Float(v-Double(j))
+        func row(_ n: Int) -> Float {
+            let start = n*width
+            return samples[start+i]*(1-f) + samples[start+min(i+1,width-1)]*f
+        }
+        return max(0,Double(row(j)*(1-g) + row(min(j+1,height-1))*g))
+    }
+}
+
 enum Studio {
+    // Stateless, repeatable monochrome texture at the output pixel scale.
+    static func noise(_ index: Int) -> Double {
+        var z = UInt32(truncatingIfNeeded: index) &+ 0x9E3779B9
+        z = (z ^ (z >> 16)) &* 0x7feb352d
+        z = (z ^ (z >> 15)) &* 0x846ca68b
+        z ^= z >> 16
+        return (Double(z & 65535) + Double(z >> 16)) / 65535 - 1
+    }
+
     static func projection(_ shift: Double, green: Double = 0, blue: Double = 0) -> [[Double]] {
         var rows = Array(repeating: [Double](repeating: 0, count: 3), count: 3)
         for k in 0...80 {
@@ -81,6 +156,10 @@ enum Studio {
             let v = Double(n) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
+        let strength = grade.halation ?? 0
+        let grain = grade.grain ?? 0
+        let glow = strength > 0 ? GlowField(pixels, w, h, decode, ev: ev) : nil
+        if strength > 0 && glow == nil { return nil }
         let gains = grade.gains
         let contributions = (0..<3).map { channel -> [SIMD3<Double>] in
             let coeff = SIMD3(m[0][channel], m[1][channel], m[2][channel])
@@ -88,15 +167,16 @@ enum Studio {
         }
         let reds = contributions[0], greens = contributions[1], blues = contributions[2]
         let balance = SIMD3(gains[0], gains[1], gains[2])
+        let gainEV = exp2(ev)
         let contrast = 1.0 + grade.contrast
         let sat = 1.0 + grade.saturation
-        func encode(_ value: Double) -> UInt8 {
+        func encode(_ value: Double, _ texture: Double) -> UInt8 {
             let t = sqrt(max(0, min(maxLinear, value))) * 1024
             let i = min(lut.count - 2, Int(t))
             let v = lut[i] + (t - Double(i)) * (lut[i+1] - lut[i])
             let adjusted = 0.46 + contrast * (v - 0.46)
             let mapped = shoulder(adjusted, amount: protection)
-            return UInt8(clamping: Int((mapped * 255).rounded()))
+            return UInt8(clamping: Int((mapped * 255 + texture).rounded()))
         }
         for y in 0..<h {
             if Task.isCancelled { return nil }
@@ -105,15 +185,68 @@ enum Studio {
                 let red = reds[Int(pixels[p])]
                 let green = greens[Int(pixels[p+1])]
                 let blue = blues[Int(pixels[p+2])]
-                let rgb = (red + green + blue) * balance
+                var rgb = (red + green + blue) * balance
+                if let glow {
+                    let l = 0.2126*rgb.x + 0.7152*rgb.y + 0.0722*rgb.z
+                    let spill = max(0,glow.light(x,y) - l * gainEV) * strength
+                    rgb += SIMD3<Double>(0.28,0.055,0.012) * spill
+                }
                 let gray = 0.2126*rgb.x + 0.7152*rgb.y + 0.0722*rgb.z
                 let v = SIMD3<Double>(repeating: gray)
                 let color = v + (rgb - v) * sat
-                pixels[p] = encode(color.x)
-                pixels[p+1] = encode(color.y)
-                pixels[p+2] = encode(color.z)
+                var texture = 0.0
+                if grain > 0 {
+                    let mid = min(1, sqrt(max(0, gray * gainEV)))
+                    texture = noise(y*w+x) * grain * (4 + 80*mid*(1-mid))
+                }
+                pixels[p] = encode(color.x, texture)
+                pixels[p+1] = encode(color.y, texture)
+                pixels[p+2] = encode(color.z, texture)
             }
         }
         return context.makeImage()
     }
 }
+
+#if targetEnvironment(simulator)
+extension Studio {
+    static func verifyFinish() {
+        let w = 256, h = 32
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w*4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)!
+        let raw = ctx.data!.assumingMemoryBound(to: UInt8.self)
+        for i in 0..<(w*h) {
+            let level = UInt8(i % w)
+            for c in 0..<3 { raw[i*4+c] = level }
+            raw[i*4+3] = 255
+        }
+        func frame(_ grade: Grade) -> [UInt8] {
+            let image = render(ctx.makeImage()!, shift: 0, ev: 0, grade: grade)!
+            return [UInt8](image.dataProvider!.data! as Data)
+        }
+        let hard = frame(Grade(contrast: 0.5))
+        let soft = frame(Grade(contrast: 0.5, protection: 1))
+        let values = (0..<256).map { soft[$0*4] }
+        precondition(zip(values, values.dropFirst()).allSatisfy { $0.0 <= $0.1 })
+        precondition((0..<256).allSatisfy { soft[$0*4] == soft[$0*4+1] && soft[$0*4] == soft[$0*4+2] })
+        let clipped = (0..<256).filter { hard[$0*4] == 255 }
+        precondition(clipped.count > 10 && Set(clipped.map { soft[$0*4] }).count >= 4)
+        let plain = frame(Grade())
+        let textured = frame(Grade(grain: 1))
+        precondition(textured != plain && textured == frame(Grade(grain: 1)))
+        for i in 0..<(w*h) {
+            let delta = Int(textured[4*i]) - Int(plain[4*i])
+            precondition(abs(delta) <= 25 && textured[4*i] == textured[4*i+1])
+        }
+        ctx.setFillColor(gray: 0, alpha: 1)
+        ctx.fill(CGRect(x: 0,y: 0,width: 256,height: 32))
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(CGRect(x: 128,y: 0,width: 128,height: 32))
+        let base = frame(Grade()), halo = frame(Grade(halation: 1))
+        precondition(halo[127*4] > base[127*4] && halo[127*4] > halo[127*4+1])
+        precondition(halo[4] == base[4] && halo[240*4] == base[240*4])
+        print("Finish verified: clipped inputs", clipped.count, "recovered steps", Set(clipped.map { soft[$0*4] }).count)
+    }
+}
+#endif

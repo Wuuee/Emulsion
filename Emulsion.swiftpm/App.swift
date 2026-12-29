@@ -96,6 +96,9 @@ private struct EditHistory {
             v.ev = Double(i) / 100
             v.grade.x = -0.2
             v.blue = 25
+            v.grade.grain = 0.4
+            v.grade.halation = 0.5
+            v.grade.protection = 0.75
             h.update(v)
         }
         h.editing(false)
@@ -349,6 +352,8 @@ struct ContentView: View {
                 Divider()
                 Label("Film finish", systemImage: "camera.filters").font(.footnote.bold())
                 control("Highlight roll-off", effect(\.protection), range: 0...1)
+                control("Grain", effect(\.grain), range: 0...1)
+                control("Halation", effect(\.halation), range: 0...1)
                 Text("Synthetic response · SDR / sRGB").font(.caption2).foregroundStyle(.secondary)
                 Divider()
                 DisclosureGroup(isExpanded: $showSpectrum) {
@@ -530,6 +535,7 @@ struct ContentView: View {
                 let ramp = (0...255).map { Studio.shoulder(Double($0) / 128, amount: 1) }
                 precondition(zip(ramp, ramp.dropFirst()).allSatisfy { $0.0 < $0.1 })
                 precondition(ramp[64] == 0.5 && ramp[255] < 1)
+                Studio.verifyFinish()
                 EditHistory.verify(source)
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
