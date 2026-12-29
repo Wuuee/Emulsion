@@ -19,11 +19,12 @@ test -n "$app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
-xcrun simctl launch "$device" "$bundle" --smoke-test
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)
+rm -f "$container/tmp/preview-ready" "$container/tmp/wide.png"
+xcrun simctl launch "$device" "$bundle" --smoke-test
 for i in {1..45}; do
   if test -f "$container/tmp/preview-ready"; then
-    cat "$container/tmp/preview-ready"
+    grep -F "History + pixel replay + JPEG + PNG verified." "$container/tmp/preview-ready"
     sleep 1
     xcrun simctl io "$device" screenshot ../preview.png
     for n in {1..20}; do
