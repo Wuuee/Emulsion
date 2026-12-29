@@ -43,3 +43,54 @@ PY
   echo "Release device archive. No signature or provisioning profile. Not installable."
   shasum -a 256 "$zip"
 } | tee build/verification.txt
+
+# Wrap the already checked device app, never the simulator product.
+ipa=Emulsion-iPadOS-arm64-Release-UNSIGNED.ipa
+mkdir -p "$work/stage/Payload"
+ditto --norsrc --noextattr "$app" "$work/stage/Payload/Emulsion.app"
+(cd "$work/stage" && /usr/bin/zip -q -r -y "$work/$ipa" Payload)
+cp "$work/$ipa" "build/$ipa"
+(
+  cd build
+  shasum -a 256 "$ipa" > "$ipa.sha256"
+  shasum -a 256 -c "$ipa.sha256"
+)
+{
+  git rev-parse HEAD
+  python3 - "build/$ipa" "$app" <<'PY'
+import pathlib, plistlib, sys, zipfile
+root = pathlib.Path(sys.argv[2])
+prefix = "Payload/Emulsion.app/"
+with zipfile.ZipFile(sys.argv[1]) as z:
+    names = z.namelist()
+    if z.testzip() or len(set(names)) != len(names):
+        sys.exit("Corrupt or duplicate IPA entries")
+    for name in names:
+        if name != "Payload/" and (not name.startswith(prefix) or ".." in name.split("/")):
+            sys.exit("Unexpected IPA path: " + name)
+    info = plistlib.loads(z.read(prefix + "Info.plist"))
+    for key in ("CFBundleIdentifier","CFBundleExecutable","CFBundleVersion","CFBundleShortVersionString",
+                "MinimumOSVersion","CFBundleSupportedPlatforms","UIDeviceFamily","DTPlatformName"):
+        print(key,info[key])
+    executable = prefix + info["CFBundleExecutable"]
+    if not ((z.getinfo(executable).external_attr >> 16) & 0o111):
+        sys.exit("Missing execute permissions")
+    if info.get("CFBundleSupportedPlatforms") != ["iPhoneOS"] or info.get("UIDeviceFamily") != [2]:
+        sys.exit("Expected iPad device build")
+    print("Info.plist and layout verified:", executable)
+    print("Extra capabilities to review:", [n for n in names if n.endswith((".appex/","mobileprovision",".entitlements",".framework/"))])
+PY
+  ditto -x -k "build/$ipa" "$work/unpacked"
+  checked="$work/unpacked/Payload/Emulsion.app"
+  diff -qr "$app" "$checked"
+  test -x "$checked/Emulsion"
+  test ! -e "$checked/embedded.mobileprovision"
+  test ! -e "$checked/_CodeSignature"
+  if codesign -d "$checked" 2>/dev/null; then echo "Unexpected IPA signature"; exit 1; fi
+  test "$(xcrun lipo -archs "$checked/Emulsion")" = arm64
+  file "$checked/Emulsion"
+  xcrun vtool -show-build "$checked/Emulsion" | tee "$work/ipa-platform"
+  grep -Eq 'platform[[:space:]]+IOS[[:space:]]*$' "$work/ipa-platform"
+  echo "Verified against the unpacked device archive. UNSIGNED. Sign before installation."
+  cat "build/$ipa.sha256"
+} | tee build/ipa-verification.txt

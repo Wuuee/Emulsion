@@ -6,6 +6,7 @@ Open Emulsion.xcodeproj in Xcode 27 or use GitHub Actions → Emulsion checks �
 
 - Device: bash device.sh builds Release for generic iOS with the iPhoneOS SDK, arm64 and iPad family 2. The runner checks the Xcode major version and records the toolchain, SDK and commit. The xcode-27 runner can receive patch updates.
 - Download Emulsion-iPadOS-arm64-Release-UNSIGNED within 14 days. Unzip the Actions wrapper, then unpack the inner .xcarchive.zip on a Mac. verification.txt gives the SHA-256 of the inner ZIP. The workflow reopens that ZIP and checks the Mach-O platform, CPU, bundle metadata and absence of signing. This archive cannot be installed directly. Changing the extension to .ipa will not sign it.
+- Windows: download the separate Emulsion-iPadOS-IPA-UNSIGNED artifact and extract the outer ZIP once. Run Get-FileHash .\Emulsion-iPadOS-arm64-Release-UNSIGNED.ipa -Algorithm SHA256 in PowerShell and compare with the .sha256 file before signing. The IPA wraps Payload/Emulsion.app from this same checked device archive. It still needs authorized signing and provisioning before installation. CI verifies the unpacked files against the archive, checks platform and permissions, and reports any bundled extensions. No signing accounts or profiles enter CI. Requested retention is 60 days, subject to repository limits.
 - Regression: bash simulator.sh builds the shared native scheme in Debug and launches the sample on an iPad simulator. On local macOS set RUNNER_TEMP to a writable temporary directory. The ipad-preview artifact contains preview.png, landscape.png and finish.png. The separate Linux job runs the synthetic reference checks.
 - Backup: Emulsion-playground contains the Swift Playground sources (manifest build 10). The native app uses the same App.swift, Studio.swift and PhotoIO.swift directly. Keep project target membership in sync when adding files. Package.swift stays outside the native target.
 
@@ -15,7 +16,7 @@ For personal development on a trusted Mac, sign in to Xcode yourself, choose Emu
 
 [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) requires a distribution-ready signed build and App Store Connect access. [Ad Hoc](https://developer.apple.com/help/account/provisioning-profiles/create-an-ad-hoc-provisioning-profile/) requires a distribution certificate and a profile covering registered devices. Neither path is configured. No signing credentials, uploads to Apple or releases are part of these jobs. Keep private keys and account credentials out of this repository and chat.
 
-Codex authored the Xcode project, shared scheme, unsigned device/archive checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
+Codex authored the Xcode project, shared scheme, unsigned device/archive and IPA packaging checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
 
 ## Playground backup · build 10
 

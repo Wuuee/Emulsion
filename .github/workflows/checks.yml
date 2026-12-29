@@ -76,3 +76,14 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+      - name: Upload unsigned device IPA with checksum and verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: Emulsion-iPadOS-IPA-UNSIGNED
+          path: |
+            build/Emulsion-iPadOS-arm64-Release-UNSIGNED.ipa
+            build/Emulsion-iPadOS-arm64-Release-UNSIGNED.ipa.sha256
+            build/ipa-verification.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 60
