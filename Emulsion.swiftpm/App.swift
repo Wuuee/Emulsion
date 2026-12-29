@@ -312,6 +312,12 @@ struct ContentView: View {
         }
     }
 
+    private func effect(_ key: WritableKeyPath<Grade, Double?>) -> Binding<Double> {
+        Binding(get: { settings.grade[keyPath: key] ?? 0 }, set: { amount in
+            settings.grade[keyPath: key] = amount == 0 ? nil : amount
+        })
+    }
+
     private func tools(split: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 11) {
@@ -340,6 +346,10 @@ struct ContentView: View {
                         BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
                             }
                         }
+                Divider()
+                Label("Film finish", systemImage: "camera.filters").font(.footnote.bold())
+                control("Highlight roll-off", effect(\.protection), range: 0...1)
+                Text("Synthetic response · SDR / sRGB").font(.caption2).foregroundStyle(.secondary)
                 Divider()
                 DisclosureGroup(isExpanded: $showSpectrum) {
                     Picker("Layer", selection: $layer) {
@@ -517,6 +527,9 @@ struct ContentView: View {
                     message = "Preview failed reference check."
                     return
                 }
+                let ramp = (0...255).map { Studio.shoulder(Double($0) / 128, amount: 1) }
+                precondition(zip(ramp, ramp.dropFirst()).allSatisfy { $0.0 < $0.1 })
+                precondition(ramp[64] == 0.5 && ramp[255] < 1)
                 EditHistory.verify(source)
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")

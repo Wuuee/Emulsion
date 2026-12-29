@@ -8,6 +8,11 @@ struct Grade: Equatable, Codable {
     var x = 0.0
     var y = 0.0
 
+    // Optional storage preserves 0.4 Codable recipes, including their output.
+    var protection: Double?
+    var grain: Double?
+    var halation: Double?
+
     var gains: [Double] {
         [x, -0.5*x + 0.866*y, -0.5*x - 0.866*y].map { exp2(0.65 * $0) }
     }
@@ -35,16 +40,25 @@ enum Studio {
         }
     }
 
-    static func table(_ ev: Double) -> [Double] {
+    static func table(_ ev: Double, extended: Bool = false) -> [Double] {
         let gain = pow(2.0, ev)
-        return (0...1024).map { i -> Double in
+        return (0...(extended ? 2048 : 1024)).map { i -> Double in
             let u = Double(i) / 1024.0
             let x = log10(max(u * u * gain, 1e-8) / 0.18)
             let density = 2.0 / (1.0 + exp(-1.6 * x))
-            let v = min(1.0, 0.18 * pow(10.0, 1.3 * (density - 1)))
+            let mapped = 0.18 * pow(10.0, 1.3 * (density - 1))
+            let v = extended ? mapped : min(1, mapped)
             if v <= 0.0031308 { return 12.92 * v }
             return 1.055 * pow(v, 1.0 / 2.4) - 0.055
         }
+    }
+
+    // Shoulder in display space after contrast. Unit slope at the knee.
+    static func shoulder(_ value: Double, amount: Double) -> Double {
+        let width = 0.35 * amount
+        let knee = 1 - width
+        guard width > 0, value > knee else { return value }
+        return 1 - width * width / (width + value - knee)
     }
 
     static func render(_ source: CGImage, shift: Double, ev: Double, green: Double = 0, blue: Double = 0, grade: Grade = Grade()) -> CGImage? {
@@ -59,7 +73,10 @@ enum Studio {
         context.fill(box)
         context.draw(source, in: box)
         let pixels = data.assumingMemoryBound(to: UInt8.self)
-        let m = projection(shift, green: green, blue: blue), lut = table(ev)
+        let m = projection(shift, green: green, blue: blue)
+        let protection = grade.protection ?? 0
+        let lut = table(ev, extended: protection > 0)
+        let maxLinear = protection > 0 ? 4.0 : 1.0
         let decode = (0...255).map { n -> Double in
             let v = Double(n) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
@@ -74,11 +91,12 @@ enum Studio {
         let contrast = 1.0 + grade.contrast
         let sat = 1.0 + grade.saturation
         func encode(_ value: Double) -> UInt8 {
-            let t = sqrt(max(0, min(1, value))) * 1024
-            let i = min(1023, Int(t))
+            let t = sqrt(max(0, min(maxLinear, value))) * 1024
+            let i = min(lut.count - 2, Int(t))
             let v = lut[i] + (t - Double(i)) * (lut[i+1] - lut[i])
             let adjusted = 0.46 + contrast * (v - 0.46)
-            return UInt8(clamping: Int((adjusted * 255).rounded()))
+            let mapped = shoulder(adjusted, amount: protection)
+            return UInt8(clamping: Int((mapped * 255).rounded()))
         }
         for y in 0..<h {
             if Task.isCancelled { return nil }
