@@ -24,9 +24,9 @@ jobs:
           /usr/bin/python3 -m unittest -v test_preview
           /usr/bin/python3 -c "from reference import check; check('studio')"
   swift:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-10-rc') && contains(github.event.head_commit.message, '[ipad]'))
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/iteration/emulsion-device-ci' || contains(github.event.head_commit.message, '[ipad]')
     runs-on: xcode-27
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +38,7 @@ jobs:
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
             -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift
-      - name: Build and launch the app playground
+      - name: Build and launch the native iPad simulator app
         run: bash simulator.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -49,10 +49,30 @@ jobs:
             finish.png
           if-no-files-found: error
           retention-days: 5
-      - name: Archive the tested playground
+      - name: Package shared Swift Playground sources
         run: git archive --format=zip --output=Emulsion.zip HEAD Emulsion.swiftpm
       - uses: actions/upload-artifact@v4
         with:
           name: Emulsion-playground
           path: Emulsion.zip
           retention-days: 7
+  device:
+    name: iPadOS Release (unsigned)
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive and verify unpacked device binary
+        run: bash device.sh
+      - name: Upload unsigned archive and SHA-256 report
+        uses: actions/upload-artifact@v4
+        with:
+          name: Emulsion-iPadOS-arm64-Release-UNSIGNED
+          path: |
+            build/Emulsion-iPadOS-arm64-Release-UNSIGNED.xcarchive.zip
+            build/verification.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

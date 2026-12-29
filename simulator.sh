@@ -1,6 +1,5 @@
 #!/bin/bash
 set -euo pipefail
-cd Emulsion.swiftpm
 xcodebuild -version
 device=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
@@ -13,7 +12,7 @@ xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
 scheme=Emulsion
 echo "Building $scheme"
 out="$RUNNER_TEMP/Derived"
-xcodebuild -quiet -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" build
+xcodebuild -quiet -project Emulsion.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" build
 app=$(find "$out/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
 test -n "$app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
@@ -26,13 +25,13 @@ for i in {1..90}; do
   if test -f "$container/tmp/preview-ready"; then
     grep -F "History + pixel replay + JPEG + PNG verified." "$container/tmp/preview-ready"
     sleep 1
-    xcrun simctl io "$device" screenshot ../preview.png
+    xcrun simctl io "$device" screenshot preview.png
     for n in {1..50}; do
       if test -s "$container/tmp/finish.png"; then break; fi
       sleep 1
     done
-    cp "$container/tmp/wide.png" ../landscape.png
-    cp "$container/tmp/finish.png" ../finish.png
+    cp "$container/tmp/wide.png" landscape.png
+    cp "$container/tmp/finish.png" finish.png
     echo "Editor apply, undo, redo and PNG replay passed"
     exit 0
   fi
