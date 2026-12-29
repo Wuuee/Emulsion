@@ -38,6 +38,9 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["项目"].waitForExistence(timeout: 6))
         tap("projects.photos")
         XCTAssertTrue(control("photos.cancel").waitForExistence(timeout: 8))
+        #if CI_PHOTOS
+        XCTAssertTrue(app.images.matching(identifier: "PXGGridLayout-Info").firstMatch.waitForExistence(timeout: 12))
+        #endif
         shot("import")
         tap("photos.cancel")
         XCTAssertTrue(control("projects.photos").waitForExistence(timeout: 6))
@@ -75,11 +78,12 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertEqual(divider.frame.midX, moved, accuracy: 3)
         tap("editor.split")
         XCTAssertFalse(divider.exists)
-        view.pinch(withScale: 2.2, velocity: 1.6)
+        view.pinch(withScale: 4.5, velocity: 3.4)
         let zoom = (view.value as? String) ?? "unknown"
         print("Pinch zoom: \(zoom)")
         XCTAssertNotEqual(zoom, "100%")
         XCTAssertNotEqual(zoom, "unknown")
+        XCTAssertGreaterThan(Int(zoom.dropLast()) ?? 0, 110)
         let pan = view.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
         pan.press(forDuration: 0.03, thenDragTo: pan.withOffset(CGVector(dx: -90, dy: 0)))
         tap("editor.split")

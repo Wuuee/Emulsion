@@ -34,16 +34,29 @@ struct PhotoSource {
     let width: Int
     let height: Int
     let isRAW: Bool
+    let isARW: Bool
+    let alpha7CII: Bool
+    private let typeHint: String?
+    static let arwType = UTType(filenameExtension: "arw", conformingTo: .rawImage) ?? .rawImage
 
     // Use the actual content type whenever possible. Only Files supplies a
     // trustworthy extension hint. A RAW request must never use its embedded JPEG.
-    init(_ bytes: Data, rawHint: Bool = false) throws {
+    init(_ bytes: Data, rawHint: Bool = false, arwHint: Bool = false) throws {
         let source = CGImageSourceCreateWithData(bytes as CFData, nil)
         let kind = source.flatMap { CGImageSourceGetType($0) }.flatMap { UTType($0 as String) }
         let info = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
-        let raw = rawHint || kind?.conforms(to: .rawImage) == true || info?[kCGImagePropertyDNGDictionary] != nil
+        let tiff = info?[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let camera = (tiff?[kCGImagePropertyTIFFModel] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let detectedSony = camera?.uppercased() == "ILCE-7CM2"
+        // A rendered companion (including JPEGs from a RAW + JPEG pair) is
+        // never labeled ARW just because it was shot with the same camera.
+        let arw = arwHint || kind?.preferredFilenameExtension?.lowercased() == "arw" ||
+            (detectedSony && kind?.conforms(to: .rawImage) == true && info?[kCGImagePropertyDNGDictionary] == nil)
+        let raw = arw || rawHint || kind?.conforms(to: .rawImage) == true || info?[kCGImagePropertyDNGDictionary] != nil
+        let hint = arw && Self.arwType != .rawImage && !Self.arwType.isDynamic ? Self.arwType.identifier : nil
         if raw {
-            guard bytes.count >= 16, let filter = CIRAWFilter(imageData: bytes, identifierHint: nil),
+            guard bytes.count >= 16, kind != .jpeg, kind != .heic, kind != .png,
+                  let filter = Self.makeFilter(bytes, hint: hint),
                   let image = filter.outputImage else { throw PhotoError.raw }
             let extent = image.extent.integral
             guard !extent.isEmpty, !extent.isInfinite, !extent.isNull,
@@ -59,12 +72,20 @@ struct PhotoSource {
             height = rotated ? w : h
         }
         isRAW = raw
+        isARW = arw
+        typeHint = hint
+        alpha7CII = detectedSony
         data = bytes
+    }
+
+    private static func makeFilter(_ bytes: Data, hint: String?) -> CIRAWFilter? {
+        if let hint, let filter = CIRAWFilter(imageData: bytes, identifierHint: hint) { return filter }
+        return CIRAWFilter(imageData: bytes, identifierHint: nil)
     }
 
     private static let rawContext = CIContext(options: [.cacheIntermediates: false])
     private func develop(edge: Int) throws -> CGImage {
-        guard let filter = CIRAWFilter(imageData: data, identifierHint: nil),
+        guard let filter = Self.makeFilter(data, hint: typeHint),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw PhotoError.raw }
         // CIRAWFilter supplies the oriented image and native camera defaults.
         let scale = min(1, CGFloat(edge) / CGFloat(max(width, height)))

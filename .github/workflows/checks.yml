@@ -39,6 +39,8 @@ jobs:
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
             -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift FilmStock.swift FilmInfo.swift OpticalPrint.swift Language.swift ProjectStore.swift Workspace.swift PhotoCanvas.swift
       - name: Build and launch the native iPad simulator app
+        env:
+          EMULSION_SONY_CHECK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[a7c2]') && '1' || '0' }}
         run: bash simulator.sh
       - uses: actions/upload-artifact@v4
         if: always()
@@ -63,6 +65,7 @@ jobs:
             film.rgb
             film-report.txt
             raw-check.txt
+            sony-check.txt
           if-no-files-found: error
           retention-days: 14
       - name: Exercise project, language and editor controls with XCUITest

@@ -40,6 +40,9 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     private var fraction: CGFloat = 0.5
     private var initialFraction: CGFloat = 0.5
     private var fitting = false
+    private var pinchBase: CGFloat = 1
+    private var pinchAnchor: CGPoint = .zero
+    private lazy var zoomGesture = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
     private var language = AppLanguage.system
     private lazy var press = UILongPressGestureRecognizer(target: self, action: #selector(hold(_:)))
     private lazy var moveDivider = UIPanGestureRecognizer(target: self, action: #selector(slide(_:)))
@@ -47,6 +50,9 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
+        isMultipleTouchEnabled = true
+        canvas.isMultipleTouchEnabled = true
+        scroll.isMultipleTouchEnabled = true
         scroll.delegate = self
         scroll.minimumZoomScale = 1
         scroll.maximumZoomScale = 8
@@ -58,6 +64,12 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         scroll.accessibilityIdentifier = "photo.viewport"
         addSubview(scroll)
         scroll.addSubview(canvas)
+        // The viewport owns two-finger magnification, including touches that
+        // start over the separator. UIScrollView keeps its single-finger pan.
+        scroll.pinchGestureRecognizer?.isEnabled = false
+        scroll.panGestureRecognizer.maximumNumberOfTouches = 1
+        zoomGesture.delegate = self
+        addGestureRecognizer(zoomGesture)
         canvas.addSubview(processed)
         canvas.addSubview(reveal)
         reveal.clipsToBounds = true
@@ -214,11 +226,46 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     }
 
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === zoomGesture { return !visiblePhoto.isEmpty }
         if gestureRecognizer === press {
-            return press.numberOfTouches == 1 && !scroll.isZooming && !scroll.isDragging && !scroll.isDecelerating &&
+            return press.numberOfTouches == 1 && zoomGesture.numberOfTouches < 2 && !scroll.isZooming && !scroll.isDragging && !scroll.isDecelerating &&
                 visiblePhoto.contains(gestureRecognizer.location(in: self))
         }
         return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === zoomGesture || other === zoomGesture
+    }
+
+    private func zoom(to requested: CGFloat, fixing anchor: CGPoint, at location: CGPoint) {
+        let value = min(scroll.maximumZoomScale, max(scroll.minimumZoomScale, requested))
+        scroll.setZoomScale(value, animated: false)
+        centerImage()
+        let current = canvas.convert(anchor, to: self)
+        let inset = scroll.contentInset
+        let limitX = max(-inset.left, scroll.contentSize.width - scroll.bounds.width + inset.right)
+        let limitY = max(-inset.top, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+        let x = scroll.contentOffset.x + current.x - location.x
+        let y = scroll.contentOffset.y + current.y - location.y
+        scroll.contentOffset = CGPoint(x: min(limitX, max(-inset.left, x)),
+                                       y: min(limitY, max(-inset.top, y)))
+        positionOverlay()
+    }
+
+    @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
+        guard gesture.numberOfTouches >= 2 else { return }
+        let center = gesture.location(in: self)
+        switch gesture.state {
+        case .began:
+            endHold()
+            pinchBase = scroll.zoomScale
+            pinchAnchor = canvas.convert(center, from: self)
+        case .changed:
+            zoom(to: pinchBase * gesture.scale, fixing: pinchAnchor, at: center)
+        default: break
+        }
     }
 
     @objc private func doubleTap(_ tap: UITapGestureRecognizer) {
@@ -253,7 +300,11 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         precondition(abs(divider.center.x - initial.midX) < 1)
         precondition(abs(divider.frame.height - initial.height) < 1)
         setFraction(0.34)
-        scroll.setZoomScale(2, animated: false)
+        let focus = CGPoint(x: initial.midX + initial.width * 0.15, y: initial.midY)
+        let anchor = canvas.convert(focus, from: self)
+        zoom(to: 2, fixing: anchor, at: focus)
+        precondition(abs(scroll.zoomScale - 2) < 0.01)
+        precondition(abs(canvas.convert(anchor, to: self).x - focus.x) < 1)
         scroll.contentOffset = CGPoint(x: max(0,(scroll.contentSize.width-bounds.width)*0.35),
                                        y: max(0,(scroll.contentSize.height-bounds.height)*0.4))
         positionOverlay()
@@ -264,7 +315,10 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         precondition(divider.isHidden && reveal.bounds.width == canvas.bounds.width)
         endHold()
         precondition(!divider.isHidden && abs(fraction - 0.34) < 0.001)
-        scroll.setZoomScale(1, animated: false)
+        zoom(to: 12, fixing: anchor, at: focus)
+        precondition(scroll.zoomScale == 8)
+        zoom(to: 0.2, fixing: anchor, at: focus)
+        precondition(scroll.zoomScale == 1)
         setFraction(0.5)
     }
     #endif

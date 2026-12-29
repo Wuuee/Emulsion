@@ -7,7 +7,7 @@
 - 项目保存一份原始文件、缩略图和最后一次调整。编辑历史只在本次打开期间保留。项目位于 App 私有目录，排除系统备份。卸载、换签名导致换容器或删除项目前，请先保留原片和导出的效果图。
 - 双指缩放，放大后移动查看细节，双击放大或复位。点工具栏的分割图标后，左边为原图，右边为调整图。拖动中线改变分割位置，长按画面临时看原图。导出始终使用完整的调整结果。
 - 四格对比位于顶栏，胶片资料在调整面板的胶片名称旁。「试印 25%」和「中性」沿用 1.2 的光谱印相表。工作室保留自定义配方。
-- RAW 为实验性功能。优先通过「文件」选择原片，实际支持受相机、格式及 iPadOS 版本影响。可按下文的真机检查清单测试。
+- RAW 为实验性功能。索尼 α7C II (ILCE-7CM2) 请通过「文件」选取 .ARW 原片。导入后项目卡片应显示 ARW；选择同名 JPEG 只会处理 JPEG。实际支持受相机、格式及 iPadOS 版本影响。可按下文的真机检查清单测试。
 
 ## Library, editing and privacy
 
@@ -19,7 +19,13 @@ Pinch to zoom up to 8×. Double-tap zooms in or fits the image. The two views of
 
 ## RAW import · experimental
 
-Use Files for camera originals. Photos can deliver a processed image from an edited asset or a paired RAW+JPEG, even when requesting the current representation. Recognized RAW files use [CIRAWFilter](https://developer.apple.com/documentation/coreimage/cirawfilter) with the system defaults. The output is converted to SDR sRGB before the existing film model. This does not provide a scene-linear RAW grading or camera calibration workflow. Decoder availability varies by iPadOS and camera. See [Apple's supported camera list](https://support.apple.com/122870) for an example by OS release. Unsupported files should fail cleanly. Verify a representative original from your camera on the target iPad, including white balance, rotation, resolution and memory use.
+Use Files for camera originals. Photos can deliver a processed image from an edited asset or a paired RAW+JPEG, even when requesting the current representation. Recognized RAW files use [CIRAWFilter](https://developer.apple.com/documentation/coreimage/cirawfilter) with the system defaults. The output is converted to SDR sRGB before the existing film model. This does not provide a scene-linear RAW grading or camera calibration workflow. Decoder availability varies by iPadOS and camera. See [Apple's supported camera list](https://support.apple.com/127493) for an example by OS release. Unsupported files should fail cleanly. Verify a representative original from your camera on the target iPad, including white balance, rotation, resolution and memory use.
+
+### Sony α7C II
+
+The source format is checked when importing a camera original and when reopening the stored bytes. The model badge comes from TIFF camera metadata. A rendered JPEG from the same camera is not an ARW. Choose an actual .ARW in Files, especially for RAW+JPEG pairs. Sony lists [uncompressed, lossless L/M/S, and compressed modes](https://helpguide.sony.net/ilc/2360/v1/en/contents/0404I_raw_file_type.html). A supported camera does not guarantee support for every mode.
+
+For an opt-in simulator probe, a push tagged [a7c2] requests only public-domain [raw.pixls.us camera samples indexed by RAWSnap](https://rawsnap.org/cameras/sony-a7c-ii) in the temporary GitHub simulator container. Test files are never bundled or published. The report distinguishes unavailable data, decoder refusal and successful decode/reopen/full-size JPEG. A green workflow alone does not establish camera support. All default app and simulator paths work offline. The synthetic DNG is an independent format check.
 
 ## Film stocks
 

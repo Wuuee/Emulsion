@@ -66,7 +66,7 @@ struct Workspace: View {
         .tint(accent)
         .statusBarHidden(true)
         .sheet(isPresented: $showSettings) { PreferencesView() }
-        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .rawImage]) { result in
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.image, .rawImage, PhotoSource.arwType]) { result in
             switch result {
             case .success(let url): open { try disk.importFile(url) }
             case .failure(let error): if !error.isCancelledFileAccess { issue = lang.explain(error) }
@@ -276,8 +276,9 @@ struct Workspace: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(caption).font(.headline).lineLimit(1)
                     HStack(spacing: 5) {
-                        if item.raw { Text("RAW").bold() }
-                        if !item.title.isEmpty { Text(film).lineLimit(1) }
+                        if item.raw { Text(item.arw == true ? "ARW" : "RAW").bold().fixedSize() }
+                        if item.alpha7CII == true { Text("α7C II").fixedSize() }
+                        if !item.title.isEmpty && item.alpha7CII != true { Text(film).lineLimit(1) }
                         Text(item.modified, format: .dateTime.month().day().hour().minute()).lineLimit(1)
                     }.font(.caption).foregroundStyle(.secondary)
                 }
@@ -311,6 +312,7 @@ struct Workspace: View {
                 try ProjectDisk.verify(data)
                 smokeStage("synthetic RAW probe")
                 try ProjectDisk.probeRAW()
+                try await Task.detached(priority: .userInitiated) { try ProjectDisk.probeSony() }.value
             }
             smokeStage("insert fixture")
             let item = try disk.create(data)

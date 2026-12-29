@@ -15,5 +15,5 @@ fi
 xcodebuild -project Emulsion.xcodeproj -scheme Emulsion -configuration Debug \
     -derivedDataPath "$RUNNER_TEMP/Derived" -destination "platform=iOS Simulator,id=$device" \
     -resultBundlePath "$bundle" -parallel-testing-enabled NO -only-testing:EmulsionUITests \
-    ${extra[@]+"${extra[@]}"} SWIFT_COMPILATION_MODE=wholemodule SWIFT_OPTIMIZATION_LEVEL=-O test | tee "$RUNNER_TEMP/tests.log" | \
+    ${extra[@]+"${extra[@]}"} SWIFT_OPTIMIZATION_LEVEL=-O test | tee "$RUNNER_TEMP/tests.log" | \
     grep -E 'Test Case|Test Suite|error:|warning:|Executed |\*\* TEST|Pinch zoom|Gesture|\.swift:[0-9]+|Testing failed|Test session|\.xcresult' 

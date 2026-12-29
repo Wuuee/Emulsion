@@ -827,6 +827,7 @@ struct ContentView: View {
             if let result = output {
                 let w = project.original.width
                 let h = project.original.height
+                if project.original.isARW { Text(project.original.alpha7CII ? "Sony α7C II · ARW" : "Sony ARW") }
                 Button(lang("Save preview PNG", "保存预览 PNG") + " · \(result.width) × \(result.height)") {
                     save(result, as: .png, previewOnly: true)
                 }

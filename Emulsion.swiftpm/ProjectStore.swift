@@ -9,6 +9,8 @@ struct PhotoProject: Codable, Identifiable, Equatable {
     let width: Int
     let height: Int
     let raw: Bool
+    var arw: Bool? = nil
+    var alpha7CII: Bool? = nil
     var modified: Date
     var settings: Settings
 }
@@ -70,8 +72,8 @@ struct ProjectDisk: Sendable {
         return (projects.sorted { $0.modified > $1.modified }, unavailable)
     }
 
-    func create(_ input: Data, name: String? = nil, raw: Bool = false) throws -> OpenProject {
-        let source = try PhotoSource(input, rawHint: raw)
+    func create(_ input: Data, name: String? = nil, raw: Bool = false, arw: Bool = false) throws -> OpenProject {
+        let source = try PhotoSource(input, rawHint: raw, arwHint: arw)
         let frame = try source.decode(preview: true)
         try Task.checkCancellation()
         let thumbnail = try PhotoSource.reduced(frame, edge: 420)
@@ -79,7 +81,8 @@ struct ProjectDisk: Sendable {
         let id = UUID()
         let clean = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let record = PhotoProject(id: id, title: String(clean.prefix(80)), width: source.width,
-                                  height: source.height, raw: source.isRAW, modified: Date(), settings: .initial)
+                                  height: source.height, raw: source.isRAW, arw: source.isARW,
+                                  alpha7CII: source.alpha7CII, modified: Date(), settings: .initial)
         let result = try OpenProject(record: record, original: source, frame: frame)
         try prepare()
         let stage = root.appending(path: ".\(id.uuidString)", directoryHint: .isDirectory)
@@ -110,7 +113,7 @@ struct ProjectDisk: Sendable {
     func open(_ id: UUID) throws -> OpenProject {
         let record = try read(id)
         let bytes = try Data(contentsOf: folder(id).appendingPathComponent("original"), options: .mappedIfSafe)
-        let source = try PhotoSource(bytes, rawHint: record.raw)
+        let source = try PhotoSource(bytes, rawHint: record.raw, arwHint: record.arw == true)
         let frame = try source.decode(preview: true)
         return try OpenProject(record: record, original: source, frame: frame)
     }
@@ -129,7 +132,7 @@ struct ProjectDisk: Sendable {
             ["dng","arw","cr2","cr3","orf","nef","raf","rw2","pef","nrw","srw","iiq"].contains(suffix)
         // Finish reading within the security scope and retain our own copy.
         let bytes = try Data(contentsOf: url)
-        return try create(bytes, name: url.deletingPathExtension().lastPathComponent, raw: raw)
+        return try create(bytes, name: url.deletingPathExtension().lastPathComponent, raw: raw, arw: suffix == "arw")
     }
 }
 
@@ -171,6 +174,42 @@ extension ProjectDisk {
             guard projects.0.isEmpty else { throw PhotoError.raw }
             try "Synthetic DNG not supported in this runtime. Decoder rejection and clean rollback verified. Camera RAW is unverified.\n".write(to: report, atomically: true, encoding: .utf8)
         }
+    }
+
+    static func probeSony() throws {
+        let tmp = URL.temporaryDirectory
+        var lines = [String]()
+        for number in [6868,6865,6867] {
+            let example = tmp.appendingPathComponent("sony-\(number).ARW")
+            guard FileManager.default.fileExists(atPath: example.path) else { continue }
+            defer { try? FileManager.default.removeItem(at: example) }
+            smokeStage("ILCE-7CM2 ARW \(number)")
+            let report = try autoreleasepool { () throws -> String in
+                let disk = ProjectDisk(root: tmp.appending(path: UUID().uuidString, directoryHint: .isDirectory))
+                defer { try? FileManager.default.removeItem(at: disk.root) }
+                let opened: OpenProject
+                do { opened = try disk.importFile(example) }
+                catch PhotoError.raw { return "ILCE-7CM2 \(number) system decoder rejected the public ARW." }
+                let record = opened.record
+                let original = opened.original
+                guard record.raw, record.arw == true, record.alpha7CII == true,
+                      original.data.count > 17_000_000, max(original.width,original.height) >= 4600,
+                      max(opened.frame.width,opened.frame.height) <= 2056 else { throw ProjectError.corrupt }
+                let replay = try disk.open(record.id)
+                precondition(replay.record == record && replay.original.data == original.data)
+                let input = replay.draft
+                let changed = Settings.initial.render(input)!
+                let pixels = changed.dataProvider!.data! as Data
+                precondition(Set(pixels.prefix(256 * 1024)).count > 16)
+                let exported = try replay.original.export(shift: 0, ev: 0, type: .jpeg, grade: Settings.initial.grade)
+                let checked = try PhotoSource(exported)
+                precondition(checked.width == original.width && checked.height == original.height && !checked.isRAW)
+                return "ILCE-7CM2 \(number) ARW \(original.width)x\(original.height) preview \(opened.frame.width)x\(opened.frame.height), reopen, film, full JPEG verified."
+            }
+            lines.append(report)
+        }
+        if lines.isEmpty { lines.append("No public Sony fixtures supplied. ARW camera checks not run.") }
+        try (lines.joined(separator: "\n") + "\n").write(to: tmp.appendingPathComponent("sony-check.txt"), atomically: true, encoding: .utf8)
     }
 
     static func verify(_ data: Data) throws {

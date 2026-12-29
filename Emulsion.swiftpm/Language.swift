@@ -102,8 +102,8 @@ struct PreferencesView: View {
                 Section(language("On this iPad", "本机存储")) {
                     Text(language("Each project stores a local copy of the selected file, a thumbnail and the latest adjustments. No cloud sync or backup. Export your work before deleting the app. Removing a project leaves Photos and Files untouched.",
                                   "项目保存所选文件的本地副本、缩略图和最近的调整参数。不进行云同步或备份，卸载前请先导出作品。删除项目不会影响「照片」或「文件」中的原件。"))
-                    Text(language("For supported RAW files, use Files. The system develops the original for an SDR preview and sRGB export. Camera support varies with iPadOS.",
-                                  "建议通过「文件」导入 RAW 原片。系统解码后进行 SDR 预览和 sRGB 导出，支持的机型随 iPadOS 版本而异。"))
+                    Text(language("Import Sony α7C II originals (.ARW) via Files. The system develops the original for an SDR preview and sRGB export. Camera support varies with iPadOS.",
+                                  "索尼 α7C II 请通过「文件」选择 .ARW 原片，导入后核对项目卡片的 ARW 标记。系统解码后进行 SDR 预览和 sRGB 导出，支持的机型随 iPadOS 版本而异。"))
                 }
                 Section(language("Gestures", "操作手势")) {
                     Text(language("Pinch to zoom, drag to pan and double-tap to zoom or fit. Press and hold for the original. In split view, move the divider to compare before and after.",
