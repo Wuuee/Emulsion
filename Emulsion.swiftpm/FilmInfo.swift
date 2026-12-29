@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FilmInfo: View {
     let film: FilmStock
+    let mode: PrintMode
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -23,7 +24,15 @@ struct FilmInfo: View {
                     }
                     Divider()
                     Text("How this positive is made").font(.headline)
-                    Text("Emulsion estimates the light reaching each layer from the RGB photo. The stock’s density curves shape the exposure. A shared display conversion renders a positive with 18% middle gray. Film speed is a label for this metered comparison.")
+                    if film.mono || mode == .classic {
+                        Text("The fitted negative curve shapes exposure. A common display conversion sets middle gray near 18%.")
+                    } else {
+                        Text(mode.title).font(.subheadline.bold())
+                        Text(mode.detail)
+                        Text("A precomputed color table models spectral exposure, coupled dye layers, filtered enlarger light, Kodak Portra Endura paper and a virtual scan. All stocks share one SDR tone mapping.")
+                        Text("Neutral uses the reference filter settings for each film. Proof moves each magenta and yellow filter 25% toward the three-stock mean. That creative printing choice changes the cast, including gray areas.")
+                    }
+                    Text("ISO identifies the stock. All previews use your chosen EV.")
                     Text("The scan, grain and halation are approximations. The original scene spectrum and clipped detail cannot be recovered from an SDR photo.")
                     Divider()
                     if film.mono {
@@ -33,7 +42,7 @@ struct FilmInfo: View {
                              destination: URL(string: "https://www.ilfordphoto.com/amfile/file/download/file/1903/product/691/")!)
                     } else {
                         Text("Community profile · v0.3.2").font(.headline)
-                        Text("Derived from spektrafilm by Andrea Volpato, © 2026. Codex reduced and rounded the curves for Emulsion. The derived profile remains CC BY-SA 4.0.")
+                        Text("Derived from spektrafilm by Andrea Volpato, © 2026. Codex reduced the chart data and generated print tables from the full profiles using spektrafilm 0.3.4. The profiles and tables are CC BY-SA 4.0.")
                         Link("spektrafilm · Andrea Volpato", destination: URL(string: "https://github.com/andreavolpato/spektrafilm")!)
                         Link("CC BY-SA 4.0 · license", destination: URL(string: "https://creativecommons.org/licenses/by-sa/4.0/")!)
                     }

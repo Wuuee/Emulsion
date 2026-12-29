@@ -92,7 +92,7 @@ class TestFilmStocks(unittest.TestCase):
         patches = Image.new("RGB", (1,1), (182,64,34))
         expected = [(172,81,36), (185,79,36), (169,83,34), (109,109,109)]
         for name, pixel in zip(FILMS, expected):
-            self.assertEqual(render(patches,35,0,20,15,stock=name).getpixel((0,0)), pixel)
+            self.assertEqual(render(patches,35,0,20,15,stock=name,mode=None).getpixel((0,0)), pixel)
             b,w,_ = model(name)
             np.testing.assert_allclose((b.T@w).sum(0),1,atol=1e-12)
         self.assertEqual(len(set(expected)), len(FILMS))
@@ -100,7 +100,7 @@ class TestFilmStocks(unittest.TestCase):
     def test_hue_neutrality_and_highlights(self):
         levels = Image.fromarray(np.arange(256,dtype="uint8")[None,:]).convert("RGB")
         for stock in FILMS:
-            image = np.asarray(render(levels,0,0,stock=stock),int)[0]
+            image = np.asarray(render(levels,0,0,stock=stock,mode=None),int)[0]
             self.assertTrue((np.diff(image,axis=0)>=0).all())
             self.assertLessEqual(np.ptp(image[118]),1)
             self.assertLessEqual(np.max(np.abs(image[118]-118)),1)
@@ -112,7 +112,7 @@ class TestFilmStocks(unittest.TestCase):
     def test_direct_integration(self):
         self.assertEqual(tuple(FILMS), ORACLE_FILMS)
         chart = Image.fromarray(np.array([PATCHES],dtype="uint8"))
-        out = b"".join(render(chart,0,ev,stock=stock).tobytes()
+        out = b"".join(render(chart,0,ev,stock=stock,mode=None).tobytes()
                        for stock in FILMS for ev in range(-2,3))
         verify(out, "NumPy")
         with self.assertRaises(ValueError):

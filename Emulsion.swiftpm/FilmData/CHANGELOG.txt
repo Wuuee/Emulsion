@@ -1,4 +1,4 @@
-Emulsion 1.1 • Film profile data
+Emulsion 1.2 • Film profiles and print tables
 
 The three color JSON files are derived from spektrafilm by Andrea Volpato
 https://github.com/andreavolpato/spektrafilm
@@ -18,10 +18,31 @@ data.log_sensitivity to logSensitivity, data.density_curves to density,
 rounded those two arrays to six decimal places, and represented each
 evenly spaced axis as [minimum, maximum, sample count]. Other fields
 including dye, adaptation and component-layer data were omitted. The source
-commit, path and Git blob ID are embedded. No upstream software or LUTs
-were imported. The renderer normalizes the three layer responses, removes
+commit, path and Git blob ID are embedded. The 1.1 renderer normalizes the three layer responses, removes
 minor density reversals by a running maximum, and applies an independent
 approximate display conversion. Source profiles are community reconstructions.
+
+Build 15 • 1.2 optical prints
+The six *_proof.bin and *_neutral.bin files, sdr.bin, print.json and
+tests/print-oracle.rgb are derived from spektrafilm by Andrea Volpato,
+copyright (c) 2026. The license for these derivatives is CC BY-SA 4.0.
+Source, commit and license links above. Reference engine 0.3.4, with
+the complete color sources listed above plus kodak_portra_endura.json
+and the source neutral_print_filters.json at the same revision.
+No upstream program code or spectral reconstruction tables are bundled.
+
+Modifications by Codex for Emulsion. Synthetic linear sRGB samples were
+processed by the separate spektrafilm program in deterministic LUT mode.
+Neutral retains the supplied TH-KG3 M/Y filter settings. Proof moves the
+two settings 25% toward the arithmetic mean for the three films before
+simulation. This is a creative print choice. A common gray reference
+supplies an SDR input shaper, paper-white scaling and a display shoulder.
+Outputs are log-spaced 49-cubed, blue-fastest, 16-bit RGB tables, plus
+a 4097-point little-endian float gray shaper and metadata. The separate
+test fixture contains direct 8-bit samples at five bracketed exposures.
+The Swift app interpolates the tables. Its optional grain, highlight,
+halation, balance, saturation and contrast controls are separate.
+See PRINT.md and tools/bake_print.py in the project for reproduction.
 
 ilford_hp5_plus_400.json is a separate approximate numerical model created
 by Codex for Emulsion. No SpektraLab product assets or original chart images

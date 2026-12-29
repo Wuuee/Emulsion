@@ -1,0 +1,47 @@
+{
+  "edge": 49,
+  "filtersMY": {
+    "fujifilm_pro_400h_neutral": [
+      33.5382820851517,
+      24.634719861246765
+    ],
+    "fujifilm_pro_400h_proof": [
+      38.44960174302738,
+      29.96860967620505
+    ],
+    "kodak_ektar_100_neutral": [
+      74.44438537985663,
+      60.742113278496966
+    ],
+    "kodak_ektar_100_proof": [
+      69.12917921405608,
+      57.0491547391427
+    ],
+    "kodak_portra_400_neutral": [
+      51.56801468495496,
+      52.53400422349596
+    ],
+    "kodak_portra_400_proof": [
+      51.97190119287983,
+      50.893072947891945
+    ]
+  },
+  "limit": 16,
+  "logK": 64,
+  "oracleSHA256": "5f2d1d8700e86714aca44e420f1dd2c0e5b58a5ae63305bf0c9818f1b7663bbf",
+  "paper": "kodak_portra_endura",
+  "sha256": {
+    "fujifilm_pro_400h_neutral.bin": "5b1d8e85b6abf737b4d9fa08981968e96936d4644847f5901572cf042f34eecf",
+    "fujifilm_pro_400h_proof.bin": "b211e6f5da7ea050af7a27c22cc6f933c8cc580acf49c00050be7a8307d847ea",
+    "kodak_ektar_100_neutral.bin": "d214b5007680a09f728f7520a174a5440d77bc56e059e71ec228d7edcdb4ae93",
+    "kodak_ektar_100_proof.bin": "e0121a91ca2ff428663eb40dff3fe8bbd257fda078921394115fb3ce2d5ae6f9",
+    "kodak_portra_400_neutral.bin": "25f1e1371656d6e91491b0528b4d28a41ce372d22c4f854c748d9d1fba4925b1",
+    "kodak_portra_400_proof.bin": "e4d08918108ad4d40e1f61ce0620ec6108a0fd3f516a0c8ca528ccb92c332b71",
+    "sdr.bin": "19c8a51f85bd6a0d28ca5b99091099a13eafb6f81cb5a65f48c40549e6d5da1d"
+  },
+  "share": {
+    "neutral": 0.0,
+    "proof": 0.25
+  },
+  "upstream": "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc"
+}

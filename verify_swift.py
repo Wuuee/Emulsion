@@ -74,5 +74,66 @@ def verify(raw, source='Swift'):
     print(f"Verified 15,360 {source} pixels at five exposures against direct 81-point integration.")
 
 
+MODES = ("proof", "neutral")
+ORACLE = Path(__file__).resolve().parent / "tests/print-oracle.rgb"
+
+
+def verify_assets():
+    from hashlib import sha256
+    item = json.loads((DATA / "print.json").read_text(encoding="utf-8"))
+    if (item["edge"], item["limit"], item["logK"], item["paper"], item["share"]) != (
+            49, 16, 64, "kodak_portra_endura", {"proof": .25, "neutral": 0.}):
+        raise ValueError("Unsupported optical print parameters")
+    sizes = {f"{name}_{mode}.bin": 49**3*6 for name in FILMS[:3] for mode in MODES}
+    sizes["sdr.bin"] = 4097*4
+    if set(sizes) != set(item["sha256"]):
+        raise ValueError("Missing print assets")
+    for filename, size in sizes.items():
+        raw = (DATA / filename).read_bytes()
+        if len(raw) != size or sha256(raw).hexdigest() != item["sha256"][filename]:
+            raise ValueError(f"Damaged or swapped asset {filename}")
+    fixture = ORACLE.read_bytes()
+    if len(fixture) != 6*5*len(PATCHES)*3 or sha256(fixture).hexdigest() != item["oracleSHA256"]:
+        raise ValueError("Damaged direct-reference samples")
+    print(f"Verified 6 spectral print LUTs, SDR curve and independent forward fixture at {item['upstream']}.")
+    return fixture
+
+
+def verify_print(raw, source="Swift"):
+    ref = verify_assets()
+    if len(raw) != len(ref):
+        raise ValueError(f"Invalid spectral output length {len(raw)}")
+    width = len(PATCHES)*3
+    total = 0
+    for block, (mode, name) in enumerate(product(MODES, FILMS[:3])):
+        start = block*5*width
+        region = slice(start, start+5*width)
+        delta = [abs(a-b) for a,b in zip(raw[region], ref[region])]
+        worst, mean = max(delta), sum(delta)/len(delta)
+        p99 = sorted(delta)[99*len(delta)//100]
+        total += sum(delta)
+        print(f"{mode:7s} {name:19s} max {worst}, p99 {p99}, mean {mean:.4f}/255")
+        if worst > 2 or p99 > 1 or mean > .16:
+            k = delta.index(worst)
+            ev, ix = divmod(k, width)
+            raise ValueError((name, mode, ev-2, PATCHES[ix//3], ref[start+k], raw[start+k]))
+        gray = raw[start+2*width:start+2*width+768]
+        for c in range(3):
+            channel = gray[c::3]
+            if list(channel) != sorted(channel) or channel[0] == 0 or channel[-1] == 255:
+                raise ValueError(f"Nonmonotonic or clipped {name} gray channel")
+        for start_code, bound in [(0, 28), (224, 31)]:
+            count = len({gray[i*3:i*3+3] for i in range(start_code, start_code+32)})
+            if count < bound:
+                raise ValueError((mode, name, start_code, count))
+    print(f"Verified {len(raw)//3:,} {source} print pixels across five stops, "
+          f"mean absolute channel error {total/len(raw):.5f}/255 against direct spektrafilm samples.")
+
+
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]).read_bytes())
+    if sys.argv[1:] == ["--assets"]:
+        verify_assets()
+    else:
+        verify(Path(sys.argv[1]).read_bytes())
+        if len(sys.argv) > 2:
+            verify_print(Path(sys.argv[2]).read_bytes())

@@ -16,10 +16,17 @@ private struct Settings: Equatable, Codable {
     var ev = 0.0
     var grade = Grade()
     var revision = 0
-    static let initial = Settings(grade: Grade(stock: .portra))
+    static let initial = Settings(grade: Grade(stock: .portra, printMode: .proof))
+
+    func printing(_ mode: PrintMode) -> Settings {
+        var copy = self
+        copy.grade.printMode = mode
+        return copy
+    }
 
     func choosing(_ film: FilmStock?) -> Settings {
         var copy = self
+        if grade.stock == nil || film == nil { copy.grade.printMode = grade.printBalance }
         copy.grade.stock = film
         return copy
     }
@@ -110,11 +117,23 @@ private struct EditHistory {
     static func verify(_ image: CGImage) {
         var h = EditHistory()
         let initial = h.current
-        precondition(initial.grade.stock == .portra)
+        precondition(initial.grade.stock == .portra && initial.grade.printBalance == .proof)
+        let legacy = Data(#"{"contrast":0,"saturation":0,"x":0,"y":0,"stock":"kodak_portra_400"}"#.utf8)
+        let old = try! JSONDecoder().decode(Grade.self, from: legacy)
+        precondition(old.printBalance == .classic)
+        precondition(Settings(grade: old).comparison.choosing(.ektar).grade.printBalance == .classic)
+        precondition(Settings().comparison.choosing(.ektar).grade.printBalance == .proof)
+        h.apply(initial.printing(.neutral))
+        precondition(h.current.grade.printBalance == .neutral)
+        h.undo()
+        precondition(h.current == initial)
+        h.redo()
+        precondition(h.current == initial.printing(.neutral))
+        h = EditHistory()
         var test = initial
         test.ev = -0.67
         test.grade = Grade(contrast: 0.11, saturation: 0.23, x: -0.35, y: 0.1,
-                           protection: 0.3, grain: 0.29, halation: 0.45, stock: .ektar)
+                           protection: 0.3, grain: 0.29, halation: 0.45, stock: .ektar, printMode: .neutral)
         h.apply(test)
         h.apply(test.choosing(.hp5))
         let mono = h.current
@@ -250,8 +269,8 @@ struct ContentView: View {
             for c in 0..<3 where abs(Int(bytes[offset+c]) - expected[c]) > 1 { return false }
         }
         let stocks: [(FilmStock, [Int])] = [
-            (.portra, [172, 81, 36]), (.ektar, [185, 79, 36]),
-            (.pro400h, [169, 83, 34]), (.hp5, [109, 109, 109])
+            (.portra, [181, 51, 26]), (.ektar, [183, 46, 25]),
+            (.pro400h, [172, 55, 26]), (.hp5, [109, 109, 109])
         ]
         var frames = [CGImage]()
         for (stock, rgb) in stocks {
@@ -273,7 +292,7 @@ struct ContentView: View {
                 let film = stocks[i].0
                 let x = CGFloat(20 + 788*(i%2)), y = CGFloat(20 + 507*(i/2))
                 UIImage(cgImage: frames[i]).draw(in: CGRect(x: x, y: y, width: 768, height: 432))
-                let name = "\(film.maker) \(film.name)   ·   ISO \(film.iso)   ·   0 EV"
+                let name = "\(film.maker) \(film.name)   ·   ISO \(film.iso)   ·   0 EV" + (film.mono ? "" : "   ·   Endura Proof 25%")
                 name.draw(at: CGPoint(x: x+2, y: y+442), withAttributes: [
                     .font: UIFont.systemFont(ofSize: 23, weight: .medium), .foregroundColor: UIColor.white])
             }
@@ -304,6 +323,7 @@ struct ContentView: View {
     @State private var thumbs: [FilmStock: CGImage] = [:]
     @State private var inspectStock: FilmStock?
     @State private var comparing = false
+    @State private var compareMode: PrintMode = .proof
     @State private var comparisons: [FilmStock: CGImage] = [:]
     @State private var compared = false
     @GestureState private var holding = false
@@ -358,7 +378,7 @@ struct ContentView: View {
         case 5:
             precondition(settings.grade.stock == .ektar && pixels == smokePixels)
             let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("film-ready")
-            try! "Stock selection, preserved edits and undo verified. Contact sheet matched preview before and after editing.".write(to: marker, atomically: true, encoding: .utf8)
+            try! "Stock selection, preserved edits and undo verified. Proof, neutral comparison, cancel and preview replay matched.".write(to: marker, atomically: true, encoding: .utf8)
             smokeStep = 6
         default: break
         }
@@ -405,12 +425,13 @@ struct ContentView: View {
         }.clipped()
     }
 
-    private func chooseFilm(_ film: FilmStock) {
+    private func chooseFilm(_ film: FilmStock, mode: PrintMode? = nil) {
         guard film.profile != nil else {
             message = "The \(film.name) profile is missing or invalid. Reinstall the complete app."
             return
         }
-        apply(settings.choosing(film))
+        let candidate = settings.choosing(film)
+        apply(mode.map { candidate.printing($0) } ?? candidate)
     }
 
     private func stockTile(_ film: FilmStock) -> some View {
@@ -485,26 +506,39 @@ struct ContentView: View {
         guard input != nil, !comparing else { return }
         comparisons.removeAll()
         compared = false
+        compareMode = settings.grade.printBalance
         original = false
         comparing = true
+    }
+
+    // A comparison is a draft. Switching the print balance here never
+    // commits a history step until the user chooses a stock.
+    private func changeProof(_ value: PrintMode) {
+        guard value != compareMode else { return }
+        comparisons.removeAll()
+        compared = false
+        compareMode = value
     }
 
     private func closeComparison(_ film: FilmStock? = nil) {
         comparing = false
         comparisons.removeAll()
         compared = false
-        if let film { chooseFilm(film) }
+        if let film { chooseFilm(film, mode: compareMode) }
     }
 
     private var comparisonOverlay: some View {
-        let snapshot = settings.comparison
-        return FilmComparison(active: settings.grade.stock, exposure: settings.ev,
+        let snapshot = settings.comparison.printing(compareMode)
+        let active = compareMode == settings.grade.printBalance || settings.grade.stock == .hp5
+            ? settings.grade.stock : nil
+        return FilmComparison(active: active, exposure: settings.ev,
+                              mode: Binding(get: { compareMode }, set: changeProof),
                               frames: comparisons, loaded: compared,
                               select: { closeComparison($0) }, cancel: { closeComparison() })
             .task(id: snapshot) {
                 guard let source = input else { return }
                 let frames = await Self.renderStocks(source, snapshot)
-                guard !Task.isCancelled, comparing, settings.comparison == snapshot else { return }
+                guard !Task.isCancelled, comparing, settings.comparison.printing(compareMode) == snapshot else { return }
                 comparisons = frames
                 compared = true
                 #if targetEnvironment(simulator)
@@ -569,7 +603,19 @@ struct ContentView: View {
                         Text("Studio · synthetic").font(.subheadline.bold())
                     }
                     Spacer()
-                    Button("Reset") { apply(Settings().choosing(settings.grade.stock)) }.font(.caption)
+                    Button("Reset") {
+                        apply(Settings(grade: Grade(stock: settings.grade.stock, printMode: settings.grade.printMode)))
+                    }.font(.caption)
+                }
+                if let film = settings.grade.stock, !film.mono {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(settings.grade.printBalance == .classic ? "Legacy positive" : "Endura · Print balance")
+                            .font(.footnote.bold())
+                        PrintSelector(mode: Binding(get: { settings.grade.printBalance },
+                                                    set: { apply(settings.printing($0)) }))
+                        Text(settings.grade.printBalance.detail).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Divider()
                 let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
@@ -783,7 +829,7 @@ struct ContentView: View {
         }
         .onChange(of: settings) { _, _ in original = false }
         .onChange(of: settings.revision) { _, _ in zoomed = false; thumbs = [:] }
-        .sheet(item: $inspectStock) { film in FilmInfo(film: film) }
+        .sheet(item: $inspectStock) { film in FilmInfo(film: film, mode: settings.grade.printBalance) }
         .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
             Button("OK") { message = "" }
         } message: { Text(message) }
@@ -861,16 +907,28 @@ struct ContentView: View {
                 precondition(originalFrame == tile)
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 captureEditor("comparison.png", wide: true)
+                changeProof(.neutral)
+                for _ in 0..<240 {
+                    if compared { break }
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+                precondition(compared && comparisons.count == 4 && settings == .initial)
+                let neutral = comparisons[.portra]!.dataProvider!.data! as Data
+                precondition(neutral != tile)
+                let reference = Settings.initial.printing(.neutral).render(source)!.dataProvider!.data! as Data
+                precondition(neutral == reference)
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                captureEditor("neutral.png", wide: true)
                 closeComparison()
                 precondition(!history.canUndo && !comparing && comparisons.isEmpty)
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 smokeStep = 1
-                apply(Settings(ev: 0.5, grade: Grade(contrast: 0.2, protection: 0.85, grain: 0.55, halation: 0.75, stock: .ektar)))
+                apply(Settings(ev: 0.5, grade: Grade(contrast: 0.2, protection: 0.85, grain: 0.55, halation: 0.75, stock: .ektar, printMode: .neutral)))
             }
             #endif
             if result == nil {
-                if let film = settings.grade.stock, film.profile == nil {
-                    message = "Missing or invalid film profile. Reinstall the app or choose another stock."
+                if let film = settings.grade.stock, film.profile == nil || (!film.mono && settings.grade.printBalance != .classic && OpticalPrint.load(film, settings.grade.printBalance) == nil) {
+                    message = "Film or print data unavailable. Choose a different mode or reinstall the complete app."
                 } else {
                     message = "Preview unavailable. Try a smaller photo or reset the adjustments."
                 }
@@ -898,9 +956,21 @@ struct ContentView: View {
     }
 }
 
+private struct PrintSelector: View {
+    @Binding var mode: PrintMode
+    var body: some View {
+        Picker("Color print balance", selection: $mode) {
+            ForEach(PrintMode.allCases, id: \.self) { item in
+                Text(item.label).tag(item).accessibilityLabel(item.title)
+            }
+        }.pickerStyle(.segmented)
+    }
+}
+
 private struct FilmComparison: View {
     let active: FilmStock?
     let exposure: Double
+    @Binding var mode: PrintMode
     let frames: [FilmStock: CGImage]
     let loaded: Bool
     let select: (FilmStock) -> Void
@@ -951,9 +1021,11 @@ private struct FilmComparison: View {
             let height = max(60, (geo.size.height - 104 - 3 * gap) / 2)
             VStack(spacing: gap) {
                 HStack(spacing: 10) {
-                    Text("Compare films").font(.headline)
+                    if geo.size.width >= 575 { Text("Compare films").font(.headline) }
                     Spacer(minLength: 0)
-                    if geo.size.width >= 440 {
+                    PrintSelector(mode: $mode).frame(maxWidth: 314)
+                    Spacer(minLength: 0)
+                    if geo.size.width >= 680 {
                         Text(String(format: "%+.2f EV", exposure)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     Button("Cancel", action: cancel).frame(minHeight: 44).keyboardShortcut(.cancelAction)
@@ -966,7 +1038,7 @@ private struct FilmComparison: View {
                     tile(.pro400h, width: width, height: height)
                     tile(.hp5, width: width, height: height)
                 }
-                Text("Tap a film to use it. Your adjustments stay in place.")
+                Text(mode.detail + " Tap a film to apply.")
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(height: 44)
             }.padding(.horizontal, gap)

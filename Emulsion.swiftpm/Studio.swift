@@ -13,6 +13,10 @@ struct Grade: Equatable, Codable {
     var grain: Double?
     var halation: Double?
     var stock: FilmStock?
+    var printMode: PrintMode?
+
+    // Build 14 stock recipes have no print mode. Leave their pixels unchanged.
+    var printBalance: PrintMode { printMode ?? (stock == nil ? .proof : .classic) }
 
     var gains: [Double] {
         [x, -0.5*x + 0.866*y, -0.5*x - 0.866*y].map { exp2(0.65 * $0) }
@@ -152,11 +156,19 @@ enum Studio {
         let profile = grade.stock?.profile
         if grade.stock != nil && profile == nil { return nil }
         let mono = profile?.mono ?? false
+        let optical: OpticalPrint?
+        if let film = grade.stock, !film.mono, grade.printBalance != .classic {
+            guard let calibrated = OpticalPrint.load(film, grade.printBalance) else { return nil }
+            optical = calibrated
+        } else {
+            optical = nil
+        }
         let m = profile?.projection ?? projection(shift, green: green, blue: blue)
         let amount = grade.protection ?? 0
-        // Stock positives have a built-in display knee at 0.91. The control widens it.
-        let protection = profile == nil ? amount : (0.09 + 0.26 * amount) / 0.35
-        let tables = profile?.tables(ev: ev) ?? Array(repeating: table(ev, extended: amount > 0), count: 3)
+        // Optical outputs already contain the common paper-white roll-off.
+        let protection = profile == nil || optical != nil ? amount : (0.09 + 0.26 * amount) / 0.35
+        let tables: [[Double]] = optical != nil ? [[], [], []] :
+            (profile?.tables(ev: ev) ?? Array(repeating: table(ev, extended: amount > 0), count: 3))
         let redCurve = tables[0], greenCurve = tables[1], blueCurve = tables[2]
         let maxLinear = protection > 0 ? 4.0 : 1.0
         let decode = (0...255).map { n -> Double in
@@ -169,6 +181,7 @@ enum Studio {
         if strength > 0 && glow == nil { return nil }
         let gains = mono ? [1.0, 1.0, 1.0] : grade.gains
         let contributions = (0..<3).map { channel -> [SIMD3<Double>] in
+            if optical != nil { return [] }
             let coeff = SIMD3(m[0][channel], m[1][channel], m[2][channel])
             return decode.map { coeff * $0 }
         }
@@ -177,22 +190,28 @@ enum Studio {
         let gainEV = exp2(ev)
         let contrast = 1.0 + grade.contrast
         let sat = 1.0 + grade.saturation
+        func finish(_ v: Double, _ texture: Double) -> UInt8 {
+            let adjusted = 0.46 + contrast * (v - 0.46)
+            let mapped = shoulder(adjusted, amount: protection)
+            return UInt8(clamping: Int((mapped * 255 + texture).rounded()))
+        }
         func encode(_ value: Double, _ texture: Double, _ lut: [Double]) -> UInt8 {
             let t = sqrt(max(0, min(maxLinear, value))) * 1024
             let i = min(lut.count - 2, Int(t))
             let v = lut[i] + (t - Double(i)) * (lut[i+1] - lut[i])
-            let adjusted = 0.46 + contrast * (v - 0.46)
-            let mapped = shoulder(adjusted, amount: protection)
-            return UInt8(clamping: Int((mapped * 255 + texture).rounded()))
+            return finish(v, texture)
         }
         for y in 0..<h {
             if Task.isCancelled { return nil }
             for x in 0..<w {
                 let p = 4 * (y*w + x)
-                let red = reds[Int(pixels[p])]
-                let green = greens[Int(pixels[p+1])]
-                let blue = blues[Int(pixels[p+2])]
-                var rgb = (red + green + blue) * balance
+                let r = Int(pixels[p]), g = Int(pixels[p+1]), b = Int(pixels[p+2])
+                var rgb: SIMD3<Double>
+                if let optical {
+                    rgb = optical.scene(SIMD3(decode[r], decode[g], decode[b])) * balance
+                } else {
+                    rgb = (reds[r] + greens[g] + blues[b]) * balance
+                }
                 if let glow {
                     let l = 0.2126*rgb.x + 0.7152*rgb.y + 0.0722*rgb.z
                     let spill = max(0,glow.light(x,y) - l * gainEV) * strength
@@ -206,6 +225,13 @@ enum Studio {
                 if grain > 0 {
                     let mid = min(1, sqrt(max(0, gray * gainEV)))
                     texture = noise(y*w+x) * grain * (4 + 80*mid*(1-mid))
+                }
+                if let optical {
+                    let result = optical.sample(color * gainEV)
+                    pixels[p] = finish(Double(result.x), texture)
+                    pixels[p+1] = finish(Double(result.y), texture)
+                    pixels[p+2] = finish(Double(result.z), texture)
+                    continue
                 }
                 let first = encode(mono ? rgb.x : color.x, texture, redCurve)
                 pixels[p] = first
@@ -252,6 +278,28 @@ extension Studio {
             }
         }
         try result.write(to: url, options: .atomic)
+        var prints = Data()
+        precondition(!OpticalPrint.valid(Data(count: 16388), named: "sdr", count: 16388))
+        precondition(!OpticalPrint.valid(Data(count: 8), named: "sdr", count: 16388))
+        for mode in [PrintMode.proof, .neutral] {
+            for film in FilmStock.allCases where !film.mono {
+                let grade = Grade(stock: film, printMode: mode)
+                for stop in -2...2 {
+                    let out = render(source, shift: 35, ev: Double(stop), green: 20, blue: 15, grade: grade)!
+                    let bytes = out.dataProvider!.data! as Data
+                    for i in 0..<width {
+                        for c in 0..<3 {
+                            if stop == 0 && i > 0 && i < 256 {
+                                precondition(bytes[i*4+c] >= bytes[(i-1)*4+c])
+                            }
+                            prints.append(bytes[i*4+c])
+                        }
+                    }
+                }
+            }
+        }
+        let printURL = url.deletingLastPathComponent().appendingPathComponent("print.rgb")
+        try prints.write(to: printURL, options: .atomic)
         precondition(StockProfile(data: Data("{}".utf8), film: .portra) == nil)
     }
 
@@ -270,6 +318,14 @@ extension Studio {
             let image = render(ctx.makeImage()!, shift: 0, ev: 0, grade: grade)!
             return [UInt8](image.dataProvider!.data! as Data)
         }
+        let legacy = frame(Grade(stock: .portra))
+        precondition(legacy == frame(Grade(stock: .portra, printMode: .classic)))
+        let proof = frame(Grade(stock: .portra, printMode: .proof))
+        precondition(proof != legacy && proof != frame(Grade(stock: .portra, printMode: .neutral)))
+        precondition(proof != frame(Grade(x: 0.3, stock: .portra, printMode: .proof)))
+        precondition(proof != frame(Grade(protection: 1, stock: .portra, printMode: .proof)))
+        precondition(proof != frame(Grade(grain: 1, stock: .portra, printMode: .proof)))
+        precondition(frame(Grade(stock: .hp5)) == frame(Grade(stock: .hp5, printMode: .proof)))
         let hard = frame(Grade(contrast: 0.5))
         let soft = frame(Grade(contrast: 0.5, protection: 1))
         let values = (0..<256).map { soft[$0*4] }
@@ -295,6 +351,9 @@ extension Studio {
         let base = frame(Grade()), halo = frame(Grade(halation: 1))
         precondition(halo[127*4] > base[127*4] && halo[127*4] > halo[127*4+1])
         precondition(halo[4] == base[4] && halo[240*4] == base[240*4])
+        let printBase = frame(Grade(stock: .ektar, printMode: .proof))
+        let printHalo = frame(Grade(halation: 1, stock: .ektar, printMode: .proof))
+        precondition(printHalo[127*4] > printBase[127*4] && printHalo[4] == printBase[4])
         let steps = Set(clipped.map { soft[$0*4] }).count
         return "Clipped gray inputs: \(clipped.count), distinct protected outputs: \(steps)."
     }

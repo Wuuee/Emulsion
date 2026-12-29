@@ -20,7 +20,9 @@ test ! -e "$app/embedded.mobileprovision"
 test ! -e "$app/_CodeSignature"
 if codesign -d "$app" 2>/dev/null; then echo "Unexpected signature"; exit 1; fi
 {
-  for asset in kodak_portra_400.json kodak_ektar_100.json fujifilm_pro_400h.json ilford_hp5_plus_400.json SPEKTRAFILM_LICENSE.txt CHANGELOG.txt; do
+  python3 verify_swift.py --assets
+  for resource in Emulsion.swiftpm/FilmData/*; do
+    asset=$(basename "$resource")
     cmp "Emulsion.swiftpm/FilmData/$asset" "$app/FilmData/$asset"
     echo "Verified FilmData/$asset"
   done
@@ -34,7 +36,7 @@ with open(sys.argv[1],"rb") as f:
 for key,want in {"CFBundleSupportedPlatforms":["iPhoneOS"], "UIDeviceFamily":[2],
                  "CFBundleExecutable":"Emulsion", "CFBundlePackageType":"APPL",
                  "CFBundleIdentifier":"com.wuuee.emulsion.prototype",
-                 "DTPlatformName":"iphoneos"}.items():
+                 "DTPlatformName":"iphoneos","CFBundleShortVersionString":"1.2","CFBundleVersion":"15"}.items():
     print(key,p.get(key))
     if p.get(key)!=want: raise SystemExit("Unexpected "+key)
 for key in ("MinimumOSVersion","CFBundleShortVersionString","CFBundleVersion"):

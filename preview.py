@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps, ImageTk, ImageCms
+from print_engine import print_rgb, COLORS
 from reference import FILMS, model, lookup, bake
 
 
@@ -36,7 +37,9 @@ def load_photo(path):
         return src.convert('RGB')
 
 
-def render(im, shift, ev, green=0, blue=0, stock='studio'):
+def render(im, shift, ev, green=0, blue=0, stock='studio', mode='proof'):
+    if stock in COLORS and mode is not None:
+        return Image.fromarray(print_rgb(np.asarray(im.convert("RGB")), stock, mode, ev))
     b,w,tone = model(stock, shift, green, blue)
     a = np.asarray(im, np.float32)/255
     linear = np.where(a <= .04045, a/12.92, ((a+.055)/1.055)**2.4)
@@ -59,6 +62,8 @@ def main():
     choices = {v: k for k, v in FILMS.items()}
     choices['Studio · synthetic'] = 'studio'
     stock = tk.StringVar(value=next(iter(choices)))
+    modes = {"Proof 25%": "proof", "Neutral": "neutral", "1.1": None}
+    balance = tk.StringVar(value="Proof 25%")
     peak_sliders = []
     bar = tk.Frame(root,bg=bg)
     bar.pack(fill='x',padx=16,pady=10)
@@ -72,8 +77,14 @@ def main():
         selected = choices[stock.get()]
         for slider in peak_sliders:
             slider.configure(state='normal' if selected == 'studio' else 'disabled')
-        result = source if original.get() else render(source, peak.get()-620, exposure.get(),
-                                                      green.get()-535, blue.get()-450, selected)
+        printer.configure(state='normal' if selected in COLORS else 'disabled')
+        try:
+            result = source if original.get() else render(source, peak.get()-620, exposure.get(),
+                                                         green.get()-535, blue.get()-450, selected, modes[balance.get()])
+        except (OSError, KeyError, ValueError) as exc:
+            screen.itemconfigure(frame, image="")
+            messagebox.showerror("Missing or damaged film data", str(exc))
+            return
         screen.photo = ImageTk.PhotoImage(result)
         screen.itemconfigure(frame,image=screen.photo)
     def queue(*args):
@@ -100,6 +111,10 @@ def main():
         original.set(False)
         queue()
     tk.OptionMenu(bar, stock, *choices, command=queue).pack(side='left', padx=12)
+    printer = tk.OptionMenu(bar, balance, *modes, command=queue)
+    printer.pack(side='left')
+    tk.Label(root, text='Endura  ·  Proof shares 25% of filter settings. Neutral balances each film. 1.1 uses the old conversion.',
+             bg=bg, fg=fg).pack(after=screen, pady=4)
     for label,action in [('Reset', reset), ('Open photo',choose)]:
         tk.Button(bar,text=label,command=action,bg=fg,relief='flat',padx=10).pack(side='right',padx=5)
     tk.Checkbutton(bar,text='Original',variable=original,command=queue,bg=bg,fg=fg,

@@ -12,18 +12,18 @@ xcrun simctl boot "$device" || xcrun simctl bootstatus "$device"
 scheme=Emulsion
 echo "Building $scheme"
 out="$RUNNER_TEMP/Derived"
-xcodebuild -quiet -project Emulsion.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" build
+xcodebuild -quiet -project Emulsion.xcodeproj -scheme "$scheme" -configuration Debug -derivedDataPath "$out" -destination "platform=iOS Simulator,id=$device" SWIFT_OPTIMIZATION_LEVEL=-O build
 app=$(find "$out/Build/Products/Debug-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)
 test -n "$app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 container=$(xcrun simctl get_app_container "$device" "$bundle" data)
-for name in preview-ready portrait-ready film-ready wide.png comparison.png curves.png mono.png finish.png stocks.png film.rgb; do
+for name in preview-ready portrait-ready film-ready wide.png comparison.png curves.png mono.png finish.png stocks.png film.rgb print.rgb neutral.png; do
   rm -f "$container/tmp/$name"
 done
 xcrun simctl launch "$device" "$bundle" --smoke-test
-for i in {1..90}; do
+for i in {1..180}; do
   if test -f "$container/tmp/preview-ready"; then
     grep -F "History + pixel replay + JPEG + PNG verified." "$container/tmp/preview-ready"
     sleep 1
@@ -35,7 +35,9 @@ for i in {1..90}; do
     done
     grep -F "Stock selection, preserved edits and undo verified." "$container/tmp/film-ready"
     cp "$container/tmp/film.rgb" film.rgb
-    python3 verify_swift.py film.rgb | tee film-report.txt
+    cp "$container/tmp/print.rgb" print.rgb
+    cp "$container/tmp/neutral.png" neutral.png
+    python3 verify_swift.py film.rgb print.rgb | tee film-report.txt
     cp "$container/tmp/comparison.png" comparison.png
     cp "$container/tmp/curves.png" curves.png
     cp "$container/tmp/mono.png" mono.png
