@@ -291,7 +291,41 @@ extension ProjectDisk {
                 geometry.angle = 1.25
                 geometry.distortion = -12
                 geometry.falloff = 0.35
-                if let value = original.lensDefault { geometry.lens = !value }
+                var native = "unavailable"
+                if let value = original.lensDefault {
+                    geometry.lens = !value
+                    // Check the actual preview path as well as full-size decode.
+                    // Compare reduced RGB pixels only. Never retain camera data.
+                    let other = try replay.source(lens: !value)
+                    let a = try PhotoSource.reduced(replay.frame, edge: 256)
+                    let b = try PhotoSource.reduced(other, edge: 256)
+                    precondition(a.width == b.width && a.height == b.height)
+                    let first = a.dataProvider!.data! as Data
+                    let second = b.dataProvider!.data! as Data
+                    var count = 0
+                    for y in 0..<a.height {
+                        for x in 0..<a.width {
+                            let u = y*a.bytesPerRow+4*x, v = y*b.bytesPerRow+4*x
+                            if first[u] != second[v] || first[u+1] != second[v+1] || first[u+2] != second[v+2] {
+                                count += 1
+                            }
+                        }
+                    }
+                    native = "toggled from \(value), \(count)/\(a.width*b.height) reduced pixels changed"
+                    var adjusted = record
+                    adjusted.settings = Settings.initial.choosing(.gold).framed(geometry)
+                    try disk.save(adjusted)
+                    let saved = try disk.open(record.id)
+                    precondition(saved.record.settings.geometry == geometry)
+                    let altThumb = try disk.cover(adjusted)
+                    let cachedThumb = try disk.cover(adjusted)
+                    precondition(altThumb.width == cachedThumb.width && altThumb.height == cachedThumb.height)
+                } else {
+                    do {
+                        _ = try replay.source(lens: true)
+                        fatalError("An unsupported lens profile was accepted")
+                    } catch PhotoError.raw {}
+                }
                 let gold = Settings.initial.choosing(.gold)
                 let composed = try replay.original.export(shift: 0, ev: 0, type: .jpeg, grade: gold.grade, framing: geometry)
                 let framed = try PhotoSource(composed)
@@ -299,7 +333,6 @@ extension ProjectDisk {
                 precondition(framed.width == Int(rect.width) && framed.height == Int(rect.height))
                 let probe = try framed.decode(preview: true)
                 precondition(Set((probe.dataProvider!.data! as Data).prefix(32768)).count > 8)
-                let native = original.lensDefault == nil ? "unavailable" : "toggled"
                 return "ILCE-7CM2 \(number) ARW \(original.width)x\(original.height) preview \(opened.frame.width)x\(opened.frame.height), reopen, film, full JPEG verified. Gold + optics + rotated crop \(framed.width)x\(framed.height) verified. System correction \(native)."
             }
             lines.append(report)

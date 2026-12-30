@@ -1,0 +1,3 @@
+# Preserve generated RGB fixtures and spectral tables on Windows checkouts.
+*.rgb binary
+*.bin binary

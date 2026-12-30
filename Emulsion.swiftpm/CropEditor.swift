@@ -13,6 +13,7 @@ struct CropEditor: View {
     @State private var before = false
     @State private var scrubbing = false
     @State private var preview: CGImage?
+    @State private var previewTurns = 0
     @State private var rendered: Framing?
     @State private var alternate: CGImage?
     @State private var failed = false
@@ -115,6 +116,7 @@ struct CropEditor: View {
             guard !Task.isCancelled, fast == scrubbing, fast || target == key else { return }
             if let other = pair.1 { alternate = other }
             preview = pair.0
+            previewTurns = key.turns
             rendered = fast ? nil : key
         } catch {
             if !Task.isCancelled && key == target { failed = true }
@@ -147,7 +149,7 @@ struct CropEditor: View {
             let w = max(1, min(room.width - 48, (room.height-48)*aspect))
             let h = w/aspect
             ZStack {
-                if let preview {
+                if let preview, previewTurns == edit.turns {
                     Image(decorative: preview, scale: 1).resizable().frame(width: w, height: h)
                     CropGuides(crop: $edit.crop, ratio: edit.lockedRatio.map { CGFloat($0) / aspect },
                                dense: optics || scrubbing, isLocked: optics)
@@ -266,6 +268,9 @@ struct CropEditor: View {
             Label(before ? lang("Show corrections", "查看校正后") : lang("Show uncorrected", "查看校正前"),
                   systemImage: "eye").font(.subheadline).frame(maxWidth: .infinity, minHeight: 36)
         }.buttonStyle(.bordered).accessibilityIdentifier("lens.before")
+        Text(lang("Use the grid to straighten lines. Move left for barrel distortion or right for pincushion. Adjust the corners in EV.",
+                  "对齐网格观察直线。畸变滑块向左修正桶形，向右修正枕形。暗角补偿按曝光档调整。"))
+            .font(.footnote).foregroundStyle(.secondary)
     }
 }
 

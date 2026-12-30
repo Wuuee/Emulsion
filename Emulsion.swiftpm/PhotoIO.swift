@@ -132,6 +132,7 @@ struct PhotoSource {
         if let lens {
             guard filter.isLensCorrectionSupported else { throw PhotoError.raw }
             filter.isLensCorrectionEnabled = lens
+            guard filter.isLensCorrectionEnabled == lens else { throw PhotoError.raw }
         }
         // CIRAWFilter supplies the oriented image and native camera defaults.
         let scale = min(1, CGFloat(edge) / CGFloat(max(width, height)))
