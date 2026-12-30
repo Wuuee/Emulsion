@@ -77,13 +77,6 @@ jobs:
           path: interactions/
           if-no-files-found: warn
           retention-days: 7
-      - name: Package shared Swift Playground sources
-        run: git archive --format=zip --output=Emulsion.zip HEAD Emulsion.swiftpm
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Emulsion-playground
-          path: Emulsion.zip
-          retention-days: 7
   device:
     name: iPadOS Release (unsigned)
     runs-on: xcode-27
