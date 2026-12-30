@@ -253,12 +253,13 @@ extension PhotoSource {
         guard reopened.width == graded.width, reopened.height == graded.height else { throw PhotoError.size }
         let expected: [(FilmStock?, [Int])] = [
             (nil, [173, 134, 69]), (.portra, [172, 81, 36]), (.ektar, [185, 79, 36]),
-            (.pro400h, [169, 83, 34]), (.hp5, [109, 109, 109])
+            (.pro400h, [169, 83, 34]), (.gold, [173, 79, 34]), (.hp5, [109, 109, 109])
         ]
         let prints: [(FilmStock?, PrintMode?, [Int])] = [
             (.portra, .proof, [181, 51, 26]), (.ektar, .proof, [183, 46, 25]),
             (.pro400h, .proof, [172, 55, 26]), (.portra, .neutral, [180, 50, 26]),
-            (.ektar, .neutral, [180, 47, 25]), (.pro400h, .neutral, [177, 54, 26])
+            (.ektar, .neutral, [180, 47, 25]), (.pro400h, .neutral, [177, 54, 26]),
+            (.gold, .proof, [188, 52, 27]), (.gold, .neutral, [186, 51, 27])
         ]
         let legacy: [(FilmStock?, PrintMode?, [Int])] = expected.map { ($0.0, nil, $0.1) }
         for (stock, mode, values) in legacy + prints {

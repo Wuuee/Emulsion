@@ -8,7 +8,8 @@ from probe import ROOT, weights
 
 DATA = Path(__file__).resolve().parent / "Emulsion.swiftpm" / "FilmData"
 FILMS = {"kodak_portra_400": "Kodak Portra 400", "kodak_ektar_100": "Kodak Ektar 100",
-         "fujifilm_pro_400h": "Fujifilm Pro 400H", "ilford_hp5_plus_400": "ILFORD HP5 Plus"}
+         "fujifilm_pro_400h": "Fujifilm Pro 400H",
+         "kodak_gold_200": "Kodak Gold 200", "ilford_hp5_plus_400": "ILFORD HP5 Plus"}
 STOCKS = (*FILMS, "studio")
 
 

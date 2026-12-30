@@ -11,13 +11,13 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path(__file__).resolve().parent / "Emulsion.swiftpm" / "FilmData"
-COLORS = ("kodak_portra_400", "kodak_ektar_100", "fujifilm_pro_400h")
+COLORS = ("kodak_portra_400", "kodak_ektar_100", "fujifilm_pro_400h", "kodak_gold_200")
 MODES = ("proof", "neutral")
 EDGE = 49
 Y = np.array([.2126, .7152, .0722])
 
 
-@lru_cache(maxsize=7)
+@lru_cache(maxsize=len(COLORS)*len(MODES) + 1)
 def table(filename):
     spec = json.loads((DATA / "print.json").read_text(encoding="utf-8"))
     if (spec["edge"], spec["logK"], spec["limit"], spec["paper"]) != (EDGE, 64, 16, "kodak_portra_endura"):

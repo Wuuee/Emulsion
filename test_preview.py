@@ -58,6 +58,7 @@ class TestFilmStocks(unittest.TestCase):
             "kodak_portra_400.json": "46a220413732d06e6303fa9875f9dcae4463963450467b278c818187830e07db",
             "kodak_ektar_100.json": "a4b31000f8c7ce218a022f4e11f9da15bf4ed3727e15ae0fd7f68ddbfc5bbcfd",
             "fujifilm_pro_400h.json": "98b4a52b16f474df70349f6c45015136638e4468988c181803a4a7a6a2b913d3",
+            "kodak_gold_200.json": "95087507d37e95cfc98a23c76bfa074bd6930c3d728c1e09175214db4bb05e6f",
             "ilford_hp5_plus_400.json": "6a01776c6b1514d3e77563b49f41f2c04ecf5b2b6ae9b5147d30ca97e94f58eb",
         }
         for filename, digest in digests.items():
@@ -90,7 +91,7 @@ class TestFilmStocks(unittest.TestCase):
 
     def test_model_identity(self):
         patches = Image.new("RGB", (1,1), (182,64,34))
-        expected = [(172,81,36), (185,79,36), (169,83,34), (109,109,109)]
+        expected = [(172,81,36), (185,79,36), (169,83,34), (173,79,34), (109,109,109)]
         for name, pixel in zip(FILMS, expected):
             self.assertEqual(render(patches,35,0,20,15,stock=name,mode=None).getpixel((0,0)), pixel)
             b,w,_ = model(name)

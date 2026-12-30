@@ -148,8 +148,8 @@
     INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
     PRODUCT_BUNDLE_IDENTIFIER = com.wuuee.emulsion.prototype;
     PRODUCT_NAME = Emulsion;
-    MARKETING_VERSION = 1.3;
-    CURRENT_PROJECT_VERSION = 17;
+    MARKETING_VERSION = 1.4;
+    CURRENT_PROJECT_VERSION = 18;
     INFOPLIST_KEY_UIStatusBarHidden = YES;
     SUPPORTS_MACCATALYST = NO;
     TARGETED_DEVICE_FAMILY = 2;
@@ -166,8 +166,8 @@
     INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
     PRODUCT_BUNDLE_IDENTIFIER = com.wuuee.emulsion.prototype;
     PRODUCT_NAME = Emulsion;
-    MARKETING_VERSION = 1.3;
-    CURRENT_PROJECT_VERSION = 17;
+    MARKETING_VERSION = 1.4;
+    CURRENT_PROJECT_VERSION = 18;
     INFOPLIST_KEY_UIStatusBarHidden = YES;
     SUPPORTS_MACCATALYST = NO;
     TARGETED_DEVICE_FAMILY = 2;

@@ -31,7 +31,7 @@ struct FilmInfo: View {
                         Text(mode.heading(lang)).font(.subheadline.bold())
                         Text(mode.explanation(lang))
                         Text(lang("A precomputed color table models spectral exposure, coupled dye layers, filtered enlarger light, Kodak Portra Endura paper and a virtual scan. All stocks share one SDR tone mapping.", "预计算的色彩表用于模拟光谱曝光、染料层耦合、放大机滤色、Kodak Portra Endura 相纸和虚拟扫描。各胶片采用相同的 SDR 色调映射。"))
-                        Text(lang("Neutral uses the reference filter settings for each film. Proof moves each magenta and yellow filter 25% toward the three-stock mean. That creative printing choice changes the cast, including gray areas.", "中性模式逐卷使用参考滤色参数。试印模式让各胶片的品红和黄色滤色量向三款胶片的平均值靠近 25%，这会改变偏色，灰色区域也会受到影响。"))
+                        Text(lang("Neutral uses the reference filter settings for each film. Proof moves each magenta and yellow filter 25% toward the fixed Portra 400, Ektar 100 and Pro 400H mean. That creative printing choice changes the cast, including gray areas.", "中性模式逐卷使用参考滤色参数。试印模式让各胶片的品红和黄色滤色量向 Portra 400、Ektar 100 和 Pro 400H 的固定平均值靠近 25%，这会改变偏色，灰色区域也会受到影响。"))
                     }
                     Text(lang("ISO identifies the stock. All previews use your chosen EV.", "ISO 用于标识胶片。所有预览都使用你设置的 EV。"))
                     Text(lang("The scan, grain and halation are approximations. The original scene spectrum and clipped detail cannot be recovered from an SDR photo.", "扫描、颗粒和光晕均为近似模拟。无法从 SDR 照片恢复原始场景的光谱或已丢失的细节。"))

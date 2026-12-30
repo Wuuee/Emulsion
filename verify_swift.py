@@ -5,7 +5,7 @@ from pathlib import Path
 import json
 import sys
 
-FILMS = ("kodak_portra_400", "kodak_ektar_100", "fujifilm_pro_400h", "ilford_hp5_plus_400")
+FILMS = ("kodak_portra_400", "kodak_ektar_100", "fujifilm_pro_400h", "kodak_gold_200", "ilford_hp5_plus_400")
 LEVELS = (0, 22, 47, 82, 119, 164, 213, 255)
 PATCHES = [(i, i, i) for i in range(256)] + list(product(LEVELS, repeat=3))
 DATA = Path(__file__).resolve().parent / "Emulsion.swiftpm" / "FilmData"
@@ -71,10 +71,11 @@ def verify(raw, source='Swift'):
             stop, sub = divmod(errors.index(worst), 3*len(PATCHES))
             offset = errors.index(worst) // 3 * 3
             raise ValueError((name, stop-2, PATCHES[sub//3], list(ref[offset:offset+3]), list(out[offset:offset+3])))
-    print(f"Verified 15,360 {source} pixels at five exposures against direct 81-point integration.")
+    print(f"Verified {len(raw)//3:,} {source} pixels at five exposures against direct 81-point integration.")
 
 
 MODES = ("proof", "neutral")
+COLORS = tuple(name for name in FILMS if name != "ilford_hp5_plus_400")
 ORACLE = Path(__file__).resolve().parent / "tests/print-oracle.rgb"
 
 
@@ -84,7 +85,7 @@ def verify_assets():
     if (item["edge"], item["limit"], item["logK"], item["paper"], item["share"]) != (
             49, 16, 64, "kodak_portra_endura", {"proof": .25, "neutral": 0.}):
         raise ValueError("Unsupported optical print parameters")
-    sizes = {f"{name}_{mode}.bin": 49**3*6 for name in FILMS[:3] for mode in MODES}
+    sizes = {f"{name}_{mode}.bin": 49**3*6 for name in COLORS for mode in MODES}
     sizes["sdr.bin"] = 4097*4
     if set(sizes) != set(item["sha256"]):
         raise ValueError("Missing print assets")
@@ -93,9 +94,9 @@ def verify_assets():
         if len(raw) != size or sha256(raw).hexdigest() != item["sha256"][filename]:
             raise ValueError(f"Damaged or swapped asset {filename}")
     fixture = ORACLE.read_bytes()
-    if len(fixture) != 6*5*len(PATCHES)*3 or sha256(fixture).hexdigest() != item["oracleSHA256"]:
+    if len(fixture) != len(MODES)*len(COLORS)*5*len(PATCHES)*3 or sha256(fixture).hexdigest() != item["oracleSHA256"]:
         raise ValueError("Damaged direct-reference samples")
-    print(f"Verified 6 spectral print LUTs, SDR curve and independent forward fixture at {item['upstream']}.")
+    print(f"Verified {len(MODES)*len(COLORS)} spectral print LUTs, SDR curve and independent forward fixture at {item['upstream']}.")
     return fixture
 
 
@@ -105,7 +106,7 @@ def verify_print(raw, source="Swift"):
         raise ValueError(f"Invalid spectral output length {len(raw)}")
     width = len(PATCHES)*3
     total = 0
-    for block, (mode, name) in enumerate(product(MODES, FILMS[:3])):
+    for block, (mode, name) in enumerate(product(MODES, COLORS)):
         start = block*5*width
         region = slice(start, start+5*width)
         delta = [abs(a-b) for a,b in zip(raw[region], ref[region])]

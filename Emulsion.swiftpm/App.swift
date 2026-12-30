@@ -279,7 +279,7 @@ struct ContentView: View {
         }.cgImage
     }
 
-    // Native preview, independent numerical checks and a four-stock sample for review.
+    // Native preview, independent numerical checks and a five-stock sample for review.
     private static func verifyPreview(_ first: CGImage) -> Bool {
         guard let source = fixture() else { return false }
         let cases: [(Double, Double, [Int])] = [
@@ -294,7 +294,7 @@ struct ContentView: View {
         }
         let stocks: [(FilmStock, [Int])] = [
             (.portra, [181, 51, 26]), (.ektar, [183, 46, 25]),
-            (.pro400h, [172, 55, 26]), (.hp5, [109, 109, 109])
+            (.pro400h, [172, 55, 26]), (.gold, [188, 52, 27]), (.hp5, [109, 109, 109])
         ]
         var frames = [CGImage]()
         for (stock, rgb) in stocks {
@@ -308,13 +308,16 @@ struct ContentView: View {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        let size = CGSize(width: 1596, height: 1034)
+        let size = CGSize(width: 2384, height: 1034)
         let sheet = UIGraphicsImageRenderer(size: size, format: format).image { context in
             UIColor(white: 0.065, alpha: 1).setFill()
             context.fill(CGRect(origin: .zero, size: size))
+            UIImage(cgImage: source).draw(in: CGRect(x: 20, y: 20, width: 768, height: 432))
+            "Original   ·   sRGB".draw(at: CGPoint(x: 22, y: 462), withAttributes: [
+                .font: UIFont.systemFont(ofSize: 23, weight: .medium), .foregroundColor: UIColor.white])
             for i in frames.indices {
                 let film = stocks[i].0
-                let x = CGFloat(20 + 788*(i%2)), y = CGFloat(20 + 507*(i/2))
+                let x = CGFloat(20 + 788*((i+1)%3)), y = CGFloat(20 + 507*((i+1)/3))
                 UIImage(cgImage: frames[i]).draw(in: CGRect(x: x, y: y, width: 768, height: 432))
                 let name = "\(film.maker) \(film.name)   ·   ISO \(film.iso)   ·   0 EV" + (film.mono ? "" : "   ·   Endura Proof 25%")
                 name.draw(at: CGPoint(x: x+2, y: y+442), withAttributes: [
@@ -485,6 +488,7 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(film.maker) \(film.name), ISO \(film.iso), \(film.mono ? lang("black and white", "黑白") : lang("color", "彩色"))")
+        .accessibilityIdentifier("stock." + film.rawValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -502,7 +506,7 @@ struct ContentView: View {
                 }
             }
         }
-        .frame(maxWidth: 532).frame(height: 122)
+        .frame(maxWidth: 662).frame(height: 122)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
         .task(id: settled?.comparison) {
             guard let params = settled?.comparison else { return }
@@ -556,7 +560,7 @@ struct ContentView: View {
             ? settings.grade.stock : nil
         return FilmComparison(active: active, exposure: settings.ev,
                               mode: Binding(get: { compareMode }, set: changeProof),
-                              frames: comparisons, loaded: compared,
+                              original: project.frame, frames: comparisons, loaded: compared,
                               select: { closeComparison($0) }, cancel: { closeComparison() })
             .task(id: snapshot) {
                 guard let source = try? PhotoSource.reduced(project.frame, edge: 1024) else { return }
@@ -766,7 +770,7 @@ struct ContentView: View {
              "editor.panel", lit: panel) { panel.toggle() }
     }
     private var gridButton: some View {
-        tool(lang("Compare four films", "四款胶片对比"), "square.grid.2x2", "editor.grid", action: openComparison)
+        tool(lang("Compare films", "胶片对比"), "square.grid.2x2", "editor.grid", action: openComparison)
     }
     private var compareButton: some View {
         tool(lang("Before and after", "前后对比"), "rectangle.lefthalf.inset.filled",
@@ -1004,7 +1008,7 @@ struct ContentView: View {
                 let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first!
                 let view = canvas(in: scene.windows.first(where: { $0.isKeyWindow })!)!
                 view.verifyInteraction()
-                smokeStage("four-film comparison")
+                smokeStage("five-film comparison")
                 splitView = false
                 openComparison()
                 for _ in 0..<240 {
@@ -1022,7 +1026,7 @@ struct ContentView: View {
                     if compared { break }
                     try? await Task.sleep(nanoseconds: 100_000_000)
                 }
-                precondition(compared && comparisons.count == 4 && settings == .initial)
+                precondition(compared && comparisons.count == FilmStock.allCases.count && settings == .initial)
                 let neutral = comparisons[.portra]!.dataProvider!.data! as Data
                 precondition(neutral != tile)
                 let reference = Settings.initial.printing(.neutral).render(source)!.dataProvider!.data! as Data
@@ -1063,6 +1067,7 @@ private struct FilmComparison: View {
     let active: FilmStock?
     let exposure: Double
     @Binding var mode: PrintMode
+    let original: CGImage
     let frames: [FilmStock: CGImage]
     let loaded: Bool
     let select: (FilmStock) -> Void
@@ -1102,6 +1107,7 @@ private struct FilmComparison: View {
         }
         .buttonStyle(.plain)
         .disabled(frames[film] == nil)
+        .accessibilityIdentifier("compare." + film.rawValue)
         .accessibilityLabel(lang("Use ", "应用") + "\(film.maker) \(film.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -1109,8 +1115,10 @@ private struct FilmComparison: View {
     var body: some View {
         GeometryReader { geo in
             let gap: CGFloat = geo.size.width >= 600 ? 14 : 7
-            let width = max(1, (geo.size.width - 3 * gap) / 2)
-            let height = max(60, (geo.size.height - 104 - 3 * gap) / 2)
+            let columns = geo.size.width > geo.size.height && geo.size.width > 600 ? 3 : 2
+            let rows = (FilmStock.allCases.count + columns) / columns
+            let width = max(1, (geo.size.width - CGFloat(columns + 1) * gap) / CGFloat(columns))
+            let height = max(64, (geo.size.height - 98 - CGFloat(rows + 1) * gap) / CGFloat(rows))
             VStack(spacing: gap) {
                 HStack(spacing: 10) {
                     if geo.size.width >= 575 { Text(lang("Compare films", "对比胶片")).font(.headline) }
@@ -1122,14 +1130,22 @@ private struct FilmComparison: View {
                     }
                     Button(lang("Cancel", "取消"), action: cancel).frame(minHeight: 44).keyboardShortcut(.cancelAction)
                 }.frame(height: 48)
-                HStack(spacing: gap) {
-                    tile(.portra, width: width, height: height)
-                    tile(.ektar, width: width, height: height)
-                }
-                HStack(spacing: gap) {
-                    tile(.pro400h, width: width, height: height)
-                    tile(.hp5, width: width, height: height)
-                }
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: gap), count: columns), spacing: gap) {
+                        VStack(spacing: 0) {
+                            Image(decorative: original, scale: 1).resizable().scaledToFit()
+                                .frame(width: width, height: max(1, height - 44))
+                                .background(Color.black.opacity(0.42))
+                            Text(lang("Original", "原图")).font(.subheadline.bold())
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+                                .frame(height: 44)
+                        }
+                        .background(Color(white: 0.125)).clipShape(RoundedRectangle(cornerRadius: 13))
+                        ForEach(FilmStock.allCases) { film in
+                            tile(film, width: width, height: height)
+                        }
+                    }
+                }.scrollBounceBehavior(.basedOnSize)
                 Text(mode.explanation(lang) + lang(" Tap a film to apply.", "点按任意胶片即可应用。"))
                     .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .frame(height: 44)

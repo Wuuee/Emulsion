@@ -5,7 +5,7 @@ Run from the repository root with a pinned, separate spektrafilm environment.
 The resulting tables and sampled fixtures are CC BY-SA 4.0, derived from
 spektrafilm by Andrea Volpato. See FilmData/CHANGELOG.txt for modifications.
 """
-from hashlib import sha256
+from hashlib import sha256, sha1
 from itertools import product
 from pathlib import Path
 import json
@@ -19,9 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "Emulsion.swiftpm" / "FilmData"
 SOURCE = Path(sf.__file__).resolve().parent / "data"
 REV = "3bb2c2d2801ff68b92019cf1dbcbb133d60832bc"
-FILMS = ("kodak_portra_400", "kodak_ektar_100", "fujifilm_pro_400h")
+REFERENCE_FILMS = ("kodak_portra_400", "kodak_ektar_100", "fujifilm_pro_400h")
+# Anchor both SDR and proof filtration to the shipped 1.2 reference.
+# Adding a stock must not change the rendering of existing projects.
+FILMS = REFERENCE_FILMS + ("kodak_gold_200",)
 PAPER = "kodak_portra_endura"
 SOURCE_HASHES = {
+    "profiles/kodak_gold_200.json": "aa8a0c1c7851fface3752f968cdf6c6d74a26fc9756a4460d3155d2382506b7c",
     "profiles/kodak_portra_400.json": "b5cdc73dbec8f462f488bca70bedf23fd13ce79969c0457e8ac2a2565d92bf5d",
     "profiles/kodak_ektar_100.json": "60acbd46c75005771569eafb97f534a4495e9d4e1e9c1e419b90cea2676ec7cf",
     "profiles/fujifilm_pro_400h.json": "da1be731ab79fb5535c43042494fa7298c942179abb68270b928aa012c629b31",
@@ -81,12 +85,12 @@ def encode(v):
 
 def reference_gray():
     t = np.r_[0., np.geomspace(1e-6, LIMIT, 4095)]
-    ramps = [simulate(SimulationPipeline(config(n)), np.tile(t[:, None], (1, 3))) for n in FILMS]
+    ramps = [simulate(SimulationPipeline(config(n)), np.tile(t[:, None], (1, 3))) for n in REFERENCE_FILMS]
     return t, np.maximum.accumulate(np.mean(ramps, axis=0) @ Y)
 
 
 def shaper(luma, ref):
-    # A single SDR inverse tone approximation for the three films and both prints.
+    # A single SDR inverse tone approximation anchored to the original trio for every print.
     # Fit black, 18.4% display middle gray and the scan at unit exposure.
     axis, gray = ref
     peak = gray[-1]
@@ -117,6 +121,29 @@ def output(pipe, x, ref):
     return y
 
 
+def gold_profile():
+    """Retain upstream metadata and graph inputs for the Gold inspector and classic renderer."""
+    stock = "kodak_gold_200"
+    raw = (SOURCE / "profiles" / (stock + ".json")).read_bytes()
+    src = json.loads(raw)
+    data = src["data"]
+    assert src["info"]["stock"] == stock
+    for key, axis in [("wavelengths", np.linspace(380, 780, 81)), ("log_exposure", np.linspace(-3, 4, 256))]:
+        np.testing.assert_allclose(axis, data[key], atol=1e-6)
+    reduced = {
+        "stock": stock, "name": src["info"]["name"], "author": "Andrea Volpato",
+        "project": "https://github.com/andreavolpato/spektrafilm", "commit": REV,
+        "path": f"src/spektrafilm/data/profiles/{stock}.json",
+        "blob": sha1(f"blob {len(raw)}\0".encode() + raw).hexdigest(),
+        "metadata": src["metadata"],
+        "modified": "Reduced to layer curves by Codex for Emulsion. Derived data CC BY-SA 4.0. See CHANGELOG.txt.",
+        "nm": [380, 780, 81], "logH": [-3, 4, 256],
+        "logSensitivity": np.round(data["log_sensitivity"], 6).tolist(),
+        "density": np.round(data["density_curves"], 6).tolist(),
+    }
+    return (json.dumps(reduced, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n").encode()
+
+
 def main():
     for path, expected in SOURCE_HASHES.items():
         if sha256((SOURCE / path).read_bytes()).hexdigest() != expected:
@@ -124,6 +151,7 @@ def main():
     if (SOURCE / "license/SPEKTRAFILM_LICENSE.txt").read_bytes() != (DATA / "SPEKTRAFILM_LICENSE.txt").read_bytes():
         raise ValueError("The upstream license has changed")
 
+    profile = gold_profile()
     ref = reference_gray()
     table = shaper(np.linspace(0, 1, 4097)**2, ref)
     if np.any(np.diff(table) < 0) or table[0] != 0 or abs(table[-1] - 1) > 1e-5:
@@ -138,14 +166,15 @@ def main():
         raise ValueError("Test exposures outside cube domain")
 
     meta = {"upstream": REV, "paper": PAPER, "edge": EDGE, "logK": LOG_K, "limit": LIMIT,
-            "share": MODES, "filtersMY": {}, "sha256": {}}
+            "referenceFilms": REFERENCE_FILMS, "share": MODES, "filtersMY": {}, "sha256": {}}
     results = {"sdr.bin": table.astype("<f4").tobytes()}
     fixture = bytearray()
     filters = np.array([neutral_my(n) for n in FILMS])
+    reference_my = np.mean([neutral_my(n) for n in REFERENCE_FILMS], axis=0)
     for mode, share in MODES.items():
         for name, balance in zip(FILMS, filters):
             p = config(name)
-            my = balance + share * (filters.mean(axis=0) - balance)
+            my = balance + share * (reference_my - balance)
             p.enlarger.m_filter_neutral, p.enlarger.y_filter_neutral = my
             pipe = SimulationPipeline(p)
             key = name + "_" + mode
@@ -158,6 +187,7 @@ def main():
             fixture.extend(np.rint(255*test).astype("uint8").tobytes())
             patch = preprocess(linear(np.array([[182., 64., 34.]])/255), ref)
             print(key, my.round(4), "sample", np.rint(255*output(pipe, patch, ref)).astype(int).tolist())
+    (DATA / "kodak_gold_200.json").write_bytes(profile)
     for file, contents in results.items():
         meta["sha256"][file] = sha256(contents).hexdigest()
         (DATA / file).write_bytes(contents)

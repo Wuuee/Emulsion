@@ -4,12 +4,13 @@ enum FilmStock: String, CaseIterable, Codable, Identifiable, Sendable {
     case portra = "kodak_portra_400"
     case ektar = "kodak_ektar_100"
     case pro400h = "fujifilm_pro_400h"
+    case gold = "kodak_gold_200"
     case hp5 = "ilford_hp5_plus_400"
 
     var id: String { rawValue }
     var maker: String {
         switch self {
-        case .portra, .ektar: return "Kodak"
+        case .portra, .ektar, .gold: return "Kodak"
         case .pro400h: return "Fujifilm"
         case .hp5: return "ILFORD"
         }
@@ -19,11 +20,12 @@ enum FilmStock: String, CaseIterable, Codable, Identifiable, Sendable {
         case .portra: return "Portra 400"
         case .ektar: return "Ektar 100"
         case .pro400h: return "Pro 400H"
+        case .gold: return "Gold 200"
         case .hp5: return "HP5 Plus"
         }
     }
     var mono: Bool { self == .hp5 }
-    var iso: Int { self == .ektar ? 100 : 400 }
+    var iso: Int { self == .ektar ? 100 : (self == .gold ? 200 : 400) }
     var profile: StockProfile? { Self.profiles[self] }
 
     // Only installed models can render. Never silently substitute a synthetic look.
@@ -43,7 +45,7 @@ enum FilmStock: String, CaseIterable, Codable, Identifiable, Sendable {
     }()
 }
 
-// The three color data files are derived from spektrafilm by Andrea Volpato.
+// The four color data files are derived from spektrafilm by Andrea Volpato.
 // https://github.com/andreavolpato/spektrafilm • CC BY-SA 4.0
 // Reduced for Emulsion by Codex. See FilmData/CHANGELOG.txt and SPEKTRAFILM_LICENSE.txt.
 // The independent HP5 fit uses the ILFORD HP5 PLUS Nov 2018 technical sheet.
@@ -109,7 +111,7 @@ struct StockProfile: Sendable {
         projection = film.mono ? Array(repeating: rows[0], count: 3) : rows
     }
 
-    // A shared negative-to-positive mapping for all three color stocks.
+    // A shared negative-to-positive mapping for all color stocks.
     // These slopes and the .003 print black are display choices, not stock data.
     func tables(ev: Double) -> [[Double]] {
         let power = mono ? [1.54] : [1.76, 1.87, 1.57]

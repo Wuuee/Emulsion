@@ -43,7 +43,7 @@ with open(sys.argv[1],"rb") as f:
 for key,want in {"CFBundleSupportedPlatforms":["iPhoneOS"], "UIDeviceFamily":[2],
                  "CFBundleExecutable":"Emulsion", "CFBundlePackageType":"APPL",
                  "CFBundleIdentifier":"com.wuuee.emulsion.prototype",
-                 "DTPlatformName":"iphoneos","CFBundleShortVersionString":"1.3","CFBundleVersion":"17","UIStatusBarHidden":True}.items():
+                 "DTPlatformName":"iphoneos","CFBundleShortVersionString":"1.4","CFBundleVersion":"18","UIStatusBarHidden":True}.items():
     print(key,p.get(key))
     if p.get(key)!=want: raise SystemExit("Unexpected "+key)
 for key in ("MinimumOSVersion","CFBundleShortVersionString","CFBundleVersion"):

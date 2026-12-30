@@ -17,6 +17,14 @@
       69.12917921405608,
       57.0491547391427
     ],
+    "kodak_gold_200_neutral": [
+      58.66106013923236,
+      55.551852192967594
+    ],
+    "kodak_gold_200_proof": [
+      57.29168528358788,
+      53.15645892499567
+    ],
     "kodak_portra_400_neutral": [
       51.56801468495496,
       52.53400422349596
@@ -28,13 +36,20 @@
   },
   "limit": 16,
   "logK": 64,
-  "oracleSHA256": "5f2d1d8700e86714aca44e420f1dd2c0e5b58a5ae63305bf0c9818f1b7663bbf",
+  "oracleSHA256": "7042cb00a4b534a5074d1fbb64d35f94616841c36403816e767cabcd63e98b84",
   "paper": "kodak_portra_endura",
+  "referenceFilms": [
+    "kodak_portra_400",
+    "kodak_ektar_100",
+    "fujifilm_pro_400h"
+  ],
   "sha256": {
     "fujifilm_pro_400h_neutral.bin": "5b1d8e85b6abf737b4d9fa08981968e96936d4644847f5901572cf042f34eecf",
     "fujifilm_pro_400h_proof.bin": "b211e6f5da7ea050af7a27c22cc6f933c8cc580acf49c00050be7a8307d847ea",
     "kodak_ektar_100_neutral.bin": "d214b5007680a09f728f7520a174a5440d77bc56e059e71ec228d7edcdb4ae93",
     "kodak_ektar_100_proof.bin": "e0121a91ca2ff428663eb40dff3fe8bbd257fda078921394115fb3ce2d5ae6f9",
+    "kodak_gold_200_neutral.bin": "1d420d9e3cb4b8783c607620bdf3fdfb4046c88240ac99c133e4e41df6fa4ce8",
+    "kodak_gold_200_proof.bin": "2362a4ecd67cef95da29feff6d8eeaa95644b71d46dcdb86f9068618615fd2d8",
     "kodak_portra_400_neutral.bin": "25f1e1371656d6e91491b0528b4d28a41ce372d22c4f854c748d9d1fba4925b1",
     "kodak_portra_400_proof.bin": "e4d08918108ad4d40e1f61ce0620ec6108a0fd3f516a0c8ca528ccb92c332b71",
     "sdr.bin": "19c8a51f85bd6a0d28ca5b99091099a13eafb6f81cb5a65f48c40549e6d5da1d"
