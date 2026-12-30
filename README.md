@@ -1,10 +1,7 @@
-# Emulsion
+# About Emulsion
 
-**一张照片，五款胶片。在 iPad 上并排看，再选喜欢的那一张。**
 
-Emulsion 是一款在本机运行的 iPad 胶片模拟与照片编辑器。把原图和五种印相结果放进同一个网格，在相同的构图和曝光下比较颜色。选好胶片后，可以放大看颗粒、拖动分割线检查高光，也可以随时回到项目里换一种印相方式。
-
-**1.4 · Build 19**　｜　iPadOS 17+　｜　简体中文 / English　｜　无需注册
+**1.4 · Build 19**　｜　iPadOS 17+　｜　简体中文 / English
 
 [获取构建](#获取构建) · [成像原理](PRINT.md) · [版本说明与私测清单](RELEASE-1.4.md) · [反馈问题](../../issues)
 
@@ -33,6 +30,7 @@ Emulsion 是一款在本机运行的 iPad 胶片模拟与照片编辑器。把�
 点胶片名称旁的 **ⓘ** 可看曲线和来源。彩色模型将负片、相纸和扫描过程预计算为 49³ 查找表，设备端通过插值生成结果。HP5 Plus 使用独立拟合的黑白模型。颗粒和光晕为额外的模拟效果，预览与大图的细节可能略有不同。
 
 ## RAW 与导出限制
+*当前仅针对Sony α7C II 的ARW进行了适配。*
 
 **Sony α7C II 用户**　请先解压文件，再通过「文件」选取 `.ARW` 原片。导入后检查项目卡片上的 **ARW** 标记。拍摄 RAW + JPEG 时，从「照片」选取的可能是已经显影的版本。
 
@@ -60,7 +58,7 @@ Emulsion 在本机保存导入文件的副本、缩略图和最近的调整参�
 2. 在 **Artifacts** 下载 `Emulsion-iPadOS-IPA-UNSIGNED`，解压外层 ZIP 得到 IPA。
 3. 这是供 iPad 使用的 **未签名 arm64 设备包**。安装前需要有效签名和设备授权。覆盖更新时请保持原有签名团队和应用标识，不要先卸载旧版。
 
-有 Mac 时也可用 Xcode 打开 [Emulsion.xcodeproj](Emulsion.xcodeproj)，选择自己的开发团队和 iPad 后运行。[Swift Playground](Emulsion.swiftpm) 与 Xcode 工程共用源码。
+有 Mac 也可用 Xcode 打开 [Emulsion.xcodeproj](Emulsion.xcodeproj)，选择自己的开发团队和 iPad 后运行。[Swift Playground](Emulsion.swiftpm) 与 Xcode 工程共用源码。
 
 <details>
 <summary>开发与测试</summary>
@@ -85,4 +83,4 @@ python3 reference.py
 
 HP5 Plus 模型依据 ILFORD 技术资料独立拟合。胶片名称用于标明模拟对象，效果未经厂商认证，实际成片也会随曝光、冲洗和扫描条件变化。
 
-Emulsion 是个人摄影工具。Codex 参与了原型开发、成像实现、界面、测试和文档编写。
+And thanks to 6.3 Astra Persistent.

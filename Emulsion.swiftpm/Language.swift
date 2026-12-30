@@ -103,7 +103,7 @@ struct PreferencesView: View {
                                   "一间个人使用的 iPad 胶片暗房。选择负片、对比印相效果，随时调整，不改变原图。"))
                     Text(language("Color film data and print tables are adapted from spektrafilm by Andrea Volpato (CC BY-SA 4.0). HP5 Plus uses an independent fit. Tap the film name for curves and sources.",
                                   "彩色胶片数据和印相表改编自 Andrea Volpato 的 spektrafilm（CC BY-SA 4.0）。HP5 Plus 采用独立拟合。点按胶片名称可查看曲线与来源。"))
-                    Text(language("Independent simulations. Built with assistance from Codex.", "模拟效果仅供参考。项目由 Codex 辅助开发。"))
+                    Text(language("Independent simulations.", "模拟效果仅供参考。"))
                         .foregroundStyle(.secondary)
                 }
                 Section(language("On this iPad", "本机存储")) {
