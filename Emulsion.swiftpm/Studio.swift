@@ -362,15 +362,30 @@ extension Studio {
             return [UInt8](image.dataProvider!.data! as Data)
         }
         smokeStage("white balance gray ramp")
-        let midpoint = 128 * 4
         let warm = frame(Grade(temperature: 60))
         let cool = frame(Grade(temperature: -60))
         let pink = frame(Grade(tint: 60))
         let green = frame(Grade(tint: -60))
-        checkFixture(warm[midpoint] > warm[midpoint+2] && cool[midpoint] < cool[midpoint+2],
-                     "warm and cool RGB \(warm[midpoint...midpoint+2]) \(cool[midpoint...midpoint+2])")
-        checkFixture(pink[midpoint+1] < green[midpoint+1],
-                     "magenta and green RGB \(pink[midpoint...midpoint+2]) \(green[midpoint...midpoint+2])")
+        // After layer mixing and the characteristic curve, absolute green
+        // need not fall when a gray becomes magenta. Test the opponent axes.
+        let neutral = frame(Grade())
+        for level in [64, 96, 128, 160, 192] {
+            let i = level * 4
+            func tintAxis(_ pixels: [UInt8]) -> Int {
+                Int(pixels[i]) + Int(pixels[i+2]) - 2 * Int(pixels[i+1])
+            }
+            checkFixture(tintAxis(neutral) == 0, "neutral at \(level)")
+            checkFixture(warm[i] > warm[i+2] && cool[i] < cool[i+2],
+                         "temperature at \(level): \(warm[i...i+2]) \(cool[i...i+2])")
+            checkFixture(tintAxis(pink) > 0 && tintAxis(green) < 0,
+                         "tint at \(level): \(pink[i...i+2]) \(green[i...i+2])")
+        }
+        // The linear gains themselves must also move in the intended direction.
+        let magentaGain = LinearInput([1], Grade(tint: 60))
+        let greenGain = LinearInput([1], Grade(tint: -60))
+        checkFixture(magentaGain.green[0] < 1 && greenGain.green[0] > 1)
+        checkFixture(magentaGain.red[0] > 1 && magentaGain.blue[0] > 1)
+        checkFixture(greenGain.red[0] < 1 && greenGain.blue[0] < 1)
         for stock in FilmStock.allCases {
             for mode in [PrintMode.proof, .neutral, .classic] {
                 let base = Grade(stock: stock, printMode: mode)
@@ -430,7 +445,7 @@ extension Studio {
         let printHalo = frame(Grade(halation: 1, stock: .ektar, printMode: .proof))
         checkFixture(printHalo[127*4] > printBase[127*4] && printHalo[4] == printBase[4])
         let steps = Set(clipped.map { soft[$0*4] }).count
-        return "White balance direction, neutral luminance and all stock modes verified. Clipped gray inputs: \(clipped.count), distinct protected outputs: \(steps)."
+        return "White balance at 5 gray levels, linear gains, neutral luminance and all stock modes verified. Clipped gray inputs: \(clipped.count), distinct protected outputs: \(steps)."
     }
 }
 #endif
