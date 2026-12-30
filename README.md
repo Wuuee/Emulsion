@@ -1,4 +1,4 @@
-# Emulsion 1.4 · iPad build 18
+# Emulsion 1.4 · iPad build 19
 
 在 iPad 上从照片或文件建立项目，先校正镜头和构图，再挑选胶片、调整印相，最后导出到文件。编辑在本机完成，不需要 Emulsion 账号。原件保持不变。适用 iPadOS 17 或更高版本。
 
@@ -9,6 +9,8 @@
 - **镜头校正** 位于同一工具的「镜头」页。对支持的 RAW，按 [Core Image 的能力报告](https://developer.apple.com/documentation/coreimage/cirawfilter/islenscorrectionsupported)显示系统自动校正开关，默认沿用解码器设置。手动畸变与暗角补偿可用于已显影图和 RAW。用网格对齐建筑边缘，点「查看校正前」比较镜头效果。
 
 「取消」丢弃草稿，「完成」只占一次撤销。两个工具页各自重置。单张照片的构图会随项目保存，切换胶片或套用配方不会替换构图。分割线、长按和六格对比中的原图指同一构图下的未调色画面。导出菜单显示裁切后的实际像素尺寸。卸载或换签名之前请保留原件和导出的作品。
+
+Build 18 完成以上三项功能。Build 19 增加设置里的「隐私与本机文件」和隐私清单，保留相同的胶片表、成像代码和项目格式。
 
 [1.4 私测说明及发布前检查](RELEASE-1.4.md)
 
@@ -28,6 +30,10 @@ Projects live in Application Support/Projects on the device. Import writes the s
 There are no sample projects on a normal launch. The small synthetic test scene is compiled for the simulator only, behind the explicit smoke-test argument, in a separate temporary directory. No personal photographs are included in this repository, the device archive or the regression jobs. To test a photograph privately, import it locally, open the film grid and remove the test project afterwards.
 
 Pinch to zoom up to 8×. Double-tap zooms in or fits the image. The two views of the image share one scroll view. A split starts halfway across the visible photo, with the original on the left. Holding the photo temporarily reveals the original. Dragging an adjustment runs a coalescing 512 px preview worker. Releasing it recomputes a preview of up to 2048 px from the larger input, refreshes the strip, and enables export only when the active recipe matches the completed frame. Export reads the original file. Spatial grain and halation can change slightly between render sizes.
+
+### Release privacy review
+
+Settings describes selected photos, original metadata, local storage, deletion, sharing and external references. The [privacy manifest](Emulsion.swiftpm/PrivacyInfo.xcprivacy) declares the app's own preferences (language and saved colour recipe) under UserDefaults CA92.1. It records no tracking or data collected by the developer in this build. CI validates the packaged manifest and opens the notice in both languages. Codex assisted with these checks and the text. Re-evaluate declarations when dependencies, services, links or data usage change. The notice is available locally. No public policy URL has been configured.
 
 ## RAW import · experimental
 
@@ -95,7 +101,7 @@ For personal development on a trusted Mac, sign in to Xcode yourself, choose Emu
 
 Codex authored the Xcode project, shared scheme, unsigned device/archive and IPA packaging checks, simulator migration and these instructions. The personal competition authorship caveat below still applies.
 
-## Playground backup · build 18
+## Playground backup · build 19
 
 Open Emulsion.swiftpm in Swift Playground on iPadOS 17 or later. Import a local photo first. To try the finish, set Exposure to +0.50, Contrast to +0.20, Highlight roll-off to 0.85, Grain to 0.55 and Halation to 0.75. Hold to compare, undo, redo, then Save. The eight legacy Studio looks reset the finish controls. Save recipe stores one local recipe including finish. The app has no service, tracking or paid dependency. Cloud-only Photos assets may need a download by the system.
 

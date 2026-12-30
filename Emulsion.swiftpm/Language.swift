@@ -90,6 +90,13 @@ struct PreferencesView: View {
                         Text("English").tag(AppLanguage.english)
                     }.pickerStyle(.segmented).accessibilityIdentifier("settings.language")
                 }
+                Section {
+                    NavigationLink {
+                        LocalPrivacy(language: language)
+                    } label: {
+                        Label(language("Privacy and local files", "隐私与本机文件"), systemImage: "hand.raised")
+                    }.accessibilityIdentifier("settings.privacy")
+                }
                 Section(language("About Emulsion", "关于 Emulsion")) {
                     LabeledContent(language("Version", "版本"), value: version)
                     Text(language("A personal film darkroom for iPad. Choose a negative, compare prints and fine-tune a non-destructive edit.",
@@ -121,5 +128,47 @@ struct PreferencesView: View {
         .preferredColorScheme(.dark)
         .environment(\.locale, language.locale)
         .statusBarHidden()
+    }
+}
+
+// Kept entirely offline, including when there is no network connection.
+private struct LocalPrivacy: View {
+    let language: AppLanguage
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section(language("Photo access", "照片访问")) {
+                Text(language("Emulsion processes photos on this iPad. It does not send your photos, edits or usage data to the developer. No account, ads, analytics or tracking.",
+                              "Emulsion 在这台 iPad 上处理照片，不向开发者发送照片、编辑内容或使用数据。无需账号，未接入广告、统计或跟踪服务。"))
+                    .accessibilityIdentifier("privacy.summary")
+                Text(language("The system picker provides the photo or file you choose. Your storage provider may download a cloud item to make it available.",
+                              "系统选择器只交给应用你选择的照片或文件。选择云端项目时，存储服务可能先将它下载到设备。"))
+            }
+            Section(language("What stays on this device", "本机保留的内容")) {
+                Text(language("A project keeps a copy of the imported file, including any embedded metadata such as location, plus thumbnails, a title and edit settings. Projects are excluded from system backup.",
+                              "项目保存导入文件的副本，包括文件可能带有的地点等元数据，还会保存缩略图、标题和调整参数。项目目录已排除在系统备份之外。"))
+                Text(language("Language and the recipe you save are app preferences. A recipe has no photo or crop. Saving a new one replaces the previous one.",
+                              "界面语言和手动保存的配方写入本应用的偏好设置。配方不含照片或构图，新配方会覆盖旧配方。"))
+            }
+            Section(language("Deletion and sharing", "删除与分享")) {
+                Text(language("Delete a project from the library to remove its local copies. This leaves the source in Photos or Files, your saved recipe and previous exports untouched. Export important work before removing the app.",
+                              "在项目库删除项目可移除该项目的本地文件。原来保存在「照片」或「文件」中的原件、已保存的配方和之前导出的图片会保留。卸载前请导出重要作品。"))
+                Text(language("Export and Share send the rendered image to the destination you choose. Emulsion does not copy GPS tags into the rendered JPEG or PNG. Other apps and services handle shared files under their own policies.",
+                              "导出或分享会将处理后的图片交给你所选的位置或应用。Emulsion 不把原图的 GPS 标签复制到导出的 JPEG 或 PNG。接收方按其各自的隐私政策处理文件。"))
+                Text(language("Film references open external websites only when tapped. The linked sites follow their own privacy policies.",
+                              "点按胶片资料里的外部链接时会打开相应网站，这些网站适用各自的隐私政策。"))
+            }
+        }
+        .navigationTitle(language("Privacy", "隐私说明"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { dismiss() } label: {
+                    Label(language("Back to settings", "返回设置"), systemImage: "chevron.backward")
+                }.accessibilityIdentifier("privacy.back")
+            }
+        }
     }
 }

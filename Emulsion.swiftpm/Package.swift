@@ -13,12 +13,12 @@ let package = Package(
             bundleIdentifier: "com.wuuee.emulsion.prototype",
             teamIdentifier: "",
             displayVersion: "1.4",
-            bundleVersion: "18",
+            bundleVersion: "19",
             appIcon: .placeholder(icon: .camera),
             accentColor: .presetColor(.orange),
             supportedDeviceFamilies: [.pad],
             supportedInterfaceOrientations: [.portrait, .landscapeLeft, .landscapeRight, .portraitUpsideDown]
         )
     ],
-    targets: [.executableTarget(name: "AppModule", path: ".", exclude: ["en.lproj","zh-Hans.lproj"], resources: [.copy("FilmData")])]
+    targets: [.executableTarget(name: "AppModule", path: ".", exclude: ["en.lproj","zh-Hans.lproj"], resources: [.copy("FilmData"), .copy("PrivacyInfo.xcprivacy")])]
 )

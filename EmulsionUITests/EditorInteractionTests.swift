@@ -46,12 +46,23 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertTrue(control("projects.photos").waitForExistence(timeout: 15))
         XCTAssertFalse(control("project.open").exists)
         tap("projects.settings")
+        func checkPrivacy(_ prefix: String, _ name: String) {
+            tap("settings.privacy")
+            let disclosure = control("privacy.summary")
+            XCTAssertTrue(disclosure.waitForExistence(timeout: 8))
+            XCTAssertTrue(disclosure.label.hasPrefix(prefix), disclosure.label)
+            shot(name)
+            tap("privacy.back")
+            XCTAssertTrue(app.buttons["English"].waitForExistence(timeout: 6))
+        }
         let en = app.buttons["English"]
         XCTAssertTrue(en.waitForExistence(timeout: 6))
         en.tap()
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 6))
+        checkPrivacy("Emulsion processes photos", "privacy-en")
         app.buttons["简体中文"].tap()
         XCTAssertTrue(app.buttons["完成"].waitForExistence(timeout: 6))
+        checkPrivacy("Emulsion 在这台", "privacy-zh")
         tap("settings.done")
         XCTAssertTrue(app.staticTexts["项目"].waitForExistence(timeout: 6))
         tap("projects.photos")

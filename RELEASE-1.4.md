@@ -15,6 +15,14 @@
 - 胶片效果为独立模拟，未经厂商认证。彩色配置和印相表改编自 [Andrea Volpato 的 spektrafilm](https://github.com/andreavolpato/spektrafilm)，© 2026，采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。HP5 Plus 使用独立拟合。详见 [许可与修改记录](Emulsion.swiftpm/FilmData/CHANGELOG.txt)。
 - CI 生成的 IPA 未签名，安装前需要有效签名与设备授权。它不能直接分发给公众安装。当前没有公开下载或 App Store 上架承诺。
 
+## Build 19 的发布准备
+
+设置中的「隐私与本机文件」可以离线查看。设备包的 PrivacyInfo.xcprivacy 以 CA92.1 声明语言和配方偏好。需按最终应用的实际行为复核 [Apple 必要原因 API 清单](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 与 [隐私答复](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/)。本机说明不能取代公开隐私政策网址。
+
+- 公开分发前准备隐私政策网址、App 内易访问的政策链接和有实际联系方式的[支持页面](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/)。请由作者确认联系人和托管地址。
+- 按 [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) 与 [iPad 截图尺寸表](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/) 准备展示最终版本真实使用场景的截图。4:5 宣传图只适合社交媒体。
+- [Apple Developer Program](https://developer.apple.com/help/account/basics/about-your-developer-account) 提供 App Store Connect 和测试分发权限。个人自签包仅供获授权的设备测试。
+
 ## 发布前由作者确认
 
 - [ ] 在实体 iPad 上用自己的照片检查四角拖拽、分屏、连续缩放、长按和校正前后切换。重开项目确认构图及胶片一致。
