@@ -69,6 +69,7 @@ struct PhotoSource {
     let width: Int
     let height: Int
     let isRAW: Bool
+    let lensDefault: Bool?
     let isARW: Bool
     let alpha7CII: Bool
     private let typeHint: String?
@@ -96,12 +97,14 @@ struct PhotoSource {
             guard bytes.count >= 16, kind != .jpeg, kind != .heic, kind != .png,
                   let filter = Self.makeFilter(bytes, hint: hint),
                   let image = filter.outputImage else { throw PhotoError.raw }
+            lensDefault = filter.isLensCorrectionSupported ? filter.isLensCorrectionEnabled : nil
             let extent = image.extent.integral
             guard !extent.isEmpty, !extent.isInfinite, !extent.isNull,
                   extent.width <= 150_000, extent.height <= 150_000 else { throw PhotoError.raw }
             width = Int(extent.width)
             height = Int(extent.height)
         } else {
+            lensDefault = nil
             guard let info, let w = info[kCGImagePropertyPixelWidth] as? Int,
                   let h = info[kCGImagePropertyPixelHeight] as? Int,
                   min(w,h) > 0, max(w,h) <= 150_000 else { throw PhotoError.decode }
@@ -122,9 +125,14 @@ struct PhotoSource {
     }
 
     private static let rawContext = CIContext(options: [.cacheIntermediates: false])
-    private func develop(edge: Int) throws -> CGImage {
+    func develop(edge: Int, lens: Bool? = nil) throws -> CGImage {
         guard let filter = Self.makeFilter(data, hint: typeHint),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw PhotoError.raw }
+        // Never silently simulate profile support with a generic warp.
+        if let lens {
+            guard filter.isLensCorrectionSupported else { throw PhotoError.raw }
+            filter.isLensCorrectionEnabled = lens
+        }
         // CIRAWFilter supplies the oriented image and native camera defaults.
         let scale = min(1, CGFloat(edge) / CGFloat(max(width, height)))
         if scale < 1 { filter.scaleFactor = Float(scale) }
@@ -137,15 +145,16 @@ struct PhotoSource {
         return result
     }
 
-    func decode(preview: Bool) throws -> CGImage {
+    func decode(preview: Bool, lens: Bool? = nil) throws -> CGImage {
         if !preview && width > 50_000_000 / height { throw PhotoError.size }
         let edge = max(width,height)
         let limit = preview ? min(2048,edge) : edge
         if isRAW {
-            let image = try develop(edge: limit)
+            let image = try develop(edge: limit, lens: lens)
             guard preview || (image.width == width && image.height == height) else { throw PhotoError.raw }
             return image
         }
+        guard lens == nil else { throw PhotoError.raw }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -183,11 +192,19 @@ struct PhotoSource {
         return buffer as Data
     }
 
-    func export(shift: Double, ev: Double, type: UTType, green: Double = 0, blue: Double = 0, grade: Grade = Grade()) throws -> Data {
+    func export(shift: Double, ev: Double, type: UTType, green: Double = 0, blue: Double = 0, grade: Grade = Grade(), framing: Framing = Framing()) throws -> Data {
         try Task.checkCancellation()
         let result: CGImage = try autoreleasepool {
-            let source = try decode(preview: false)
-            guard let image = Studio.render(source, shift: shift, ev: ev, green: green, blue: blue, grade: grade) else {
+            let prepared: CGImage = try autoreleasepool {
+                let original = try decode(preview: false, lens: framing.lens)
+                try Task.checkCancellation()
+                guard let framed = framing.image(original) else {
+                    try Task.checkCancellation()
+                    throw PhotoError.render
+                }
+                return framed
+            }
+            guard let image = Studio.render(prepared, shift: shift, ev: ev, green: green, blue: blue, grade: grade) else {
                 try Task.checkCancellation()
                 throw PhotoError.render
             }

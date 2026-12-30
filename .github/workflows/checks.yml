@@ -37,7 +37,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphonesimulator swiftc -typecheck -parse-as-library -swift-version 5 \
             -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift FilmStock.swift FilmInfo.swift OpticalPrint.swift Language.swift ProjectStore.swift Workspace.swift PhotoCanvas.swift
+            -target arm64-apple-ios17.0-simulator App.swift Studio.swift PhotoIO.swift FilmStock.swift FilmInfo.swift OpticalPrint.swift Language.swift ProjectStore.swift Workspace.swift PhotoCanvas.swift Framing.swift CropEditor.swift
       - name: Build and launch the native iPad simulator app
         env:
           EMULSION_SONY_CHECK: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[a7c2]') && '1' || '0' }}

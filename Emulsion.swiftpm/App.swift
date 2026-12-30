@@ -15,6 +15,14 @@ struct Settings: Equatable, Codable {
     var ev = 0.0
     var grade = Grade()
     var revision = 0
+    var framing: Framing?
+    var geometry: Framing { framing ?? Framing() }
+
+    func framed(_ value: Framing) -> Settings {
+        var result = self
+        result.framing = value == Framing() ? nil : value
+        return result
+    }
     static let initial = Settings(grade: Grade(stock: .portra, printMode: .proof))
 
     func printing(_ mode: PrintMode) -> Settings {
@@ -41,7 +49,7 @@ struct Settings: Equatable, Codable {
 
     var valid: Bool {
         let channels = [grade.grain, grade.protection, grade.halation]
-        return abs(shift) <= 50 && abs(green) <= 30 && abs(blue) <= 50 && abs(ev) <= 2
+        return geometry.valid && abs(shift) <= 50 && abs(green) <= 30 && abs(blue) <= 50 && abs(ev) <= 2
             && abs(grade.contrast) <= 0.5 && abs(grade.saturation) <= 1
             && hypot(grade.x,grade.y) <= 1.000001
             && channels.allSatisfy { (0.0...1.0).contains($0 ?? 0) }
@@ -49,6 +57,7 @@ struct Settings: Equatable, Codable {
     func matches(_ other: Settings) -> Bool {
         var copy = other
         copy.revision = revision
+        copy.framing = framing
         return copy == self
     }
     func render(_ image: CGImage) -> CGImage? {
@@ -117,6 +126,22 @@ private struct EditHistory {
     static func verify(_ image: CGImage) {
         var h = EditHistory()
         let initial = h.current
+        Framing.verify()
+        var crop = Framing()
+        crop.turn(true)
+        crop.fit(ratio: 1, imageAspect: 0.75)
+        let geometric = initial.framed(crop)
+        h.apply(geometric)
+        precondition(h.current.choosing(.gold).geometry == crop)
+        h.undo()
+        precondition(h.current == initial && !h.canUndo)
+        h.redo()
+        precondition(h.current == geometric)
+        h = EditHistory()
+        let oldSettings = try! JSONEncoder().encode(initial)
+        precondition(!String(decoding: oldSettings, as: UTF8.self).contains("framing"))
+        let migrated = try! JSONDecoder().decode(Settings.self, from: oldSettings)
+        precondition(migrated == initial && migrated.geometry == Framing())
         precondition(initial.grade.stock == .portra && initial.grade.printBalance == .proof)
         let legacy = Data(#"{"contrast":0,"saturation":0,"x":0,"y":0,"stock":"kodak_portra_400"}"#.utf8)
         let old = try! JSONDecoder().decode(Grade.self, from: legacy)
@@ -213,6 +238,11 @@ struct ContentView: View {
     @State private var history: EditHistory
     @State private var adjusting = false
     @State private var splitView = false
+    @State private var showCrop = false
+    @State private var prepared: FramedInput
+    @State private var prepareError = false
+    private var ready: Bool { prepared.geometry == settings.geometry }
+    private var readySettings: Settings? { ready ? settled : nil }
 
     init(project: OpenProject, persist: @escaping (Settings) -> Bool, back: @escaping () -> Void,
          preferences: @escaping () -> Void, photos: @escaping () -> Void, files: @escaping () -> Void) {
@@ -223,6 +253,7 @@ struct ContentView: View {
         self.photos = photos
         self.files = files
         _history = State(initialValue: EditHistory(project.record.settings))
+        _prepared = State(initialValue: FramedInput(project))
     }
 
     private var settings: Settings {
@@ -430,7 +461,7 @@ struct ContentView: View {
         case 7:
             precondition(settings.ev == 0.5 && pixels == smokePixels && history.canRedo)
             let marker = URL.temporaryDirectory.appendingPathComponent("film-ready")
-            let checks = "Stock selection, preserved edits and undo verified. Proof, neutral comparison, cancel and preview replay matched. Project reopen, isolation, delete, zoom, split alignment and \(draftCount) draft frames with exact settle verified."
+            let checks = "Stock selection, preserved edits and undo verified. Geometry, Gold, project cover, cropped JPEG and lossless PNG replay verified. Proof, neutral comparison, cancel and preview replay matched. Project reopen, isolation, delete, zoom, split alignment and \(draftCount) draft frames with exact settle verified."
             try! checks.write(to: marker, atomically: true, encoding: .utf8)
             smokeStep = 8
         default: break
@@ -440,7 +471,34 @@ struct ContentView: View {
     @State private var inspectWideLayout = false
 
     private func apply(_ value: Settings) {
-        history.apply(value)
+        // Applying a film, colour preset or recipe never moves the crop.
+        history.apply(value.framed(settings.geometry))
+    }
+
+    private func changeFrame(_ geometry: Framing) {
+        guard geometry.valid else { return }
+        history.apply(settings.framed(geometry))
+        showCrop = false
+    }
+
+    private func prepareFrame(_ value: Framing) async {
+        prepareError = false
+        guard prepared.geometry != value else { return }
+        completed = nil
+        output = nil
+        thumbs.removeAll()
+        let item = project
+        let job = Task.detached(priority: .userInitiated) { try FramedInput(item, applying: value) }
+        do {
+            let input = try await withTaskCancellationHandler(operation: { try await job.value },
+                                                               onCancel: { job.cancel() })
+            guard !Task.isCancelled, settings.geometry == value else { return }
+            prepared = input
+        } catch {
+            guard !Task.isCancelled, settings.geometry == value else { return }
+            prepareError = true
+            message = lang.explain(error)
+        }
     }
 
     private var saved: Settings? {
@@ -455,7 +513,18 @@ struct ContentView: View {
     }
 
     private var preview: some View {
-        PhotoCanvas(source: project.frame, edited: output, split: splitView)
+        PhotoCanvas(source: prepared.frame, edited: ready ? output : nil, split: splitView)
+            .overlay {
+                if !ready {
+                    ZStack {
+                        Color.black.opacity(0.65)
+                        if prepareError {
+                            Button(lang("Reset crop and lens", "重置裁切与镜头校正")) { changeFrame(Framing()) }
+                                .buttonStyle(.bordered)
+                        } else { ProgressView() }
+                    }
+                }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
     }
 
@@ -508,12 +577,12 @@ struct ContentView: View {
         }
         .frame(maxWidth: 662).frame(height: 122)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .task(id: settled?.comparison) {
-            guard let params = settled?.comparison else { return }
+        .task(id: readySettings?.comparison) {
+            guard let params = readySettings?.comparison else { return }
             do { try await Task.sleep(nanoseconds: 130_000_000) } catch { return }
-            guard let image = try? PhotoSource.reduced(project.draft, edge: 240) else { return }
+            guard let image = try? PhotoSource.reduced(prepared.draft, edge: 240) else { return }
             let frames = await Self.renderStocks(image, params)
-            if !Task.isCancelled, settled?.comparison == params { thumbs = frames }
+            if !Task.isCancelled, readySettings?.comparison == params { thumbs = frames }
         }
     }
 
@@ -530,7 +599,7 @@ struct ContentView: View {
     }
 
     private func openComparison() {
-        guard !comparing else { return }
+        guard ready, !comparing else { return }
         editing(false)
         comparisons.removeAll()
         compared = false
@@ -560,10 +629,10 @@ struct ContentView: View {
             ? settings.grade.stock : nil
         return FilmComparison(active: active, exposure: settings.ev,
                               mode: Binding(get: { compareMode }, set: changeProof),
-                              original: project.frame, frames: comparisons, loaded: compared,
+                              original: prepared.frame, frames: comparisons, loaded: compared,
                               select: { closeComparison($0) }, cancel: { closeComparison() })
             .task(id: snapshot) {
-                guard let source = try? PhotoSource.reduced(project.frame, edge: 1024) else { return }
+                guard let source = try? PhotoSource.reduced(prepared.frame, edge: 1024) else { return }
                 let frames = await Self.renderStocks(source, snapshot)
                 guard !Task.isCancelled, comparing, settings.comparison.printing(compareMode) == snapshot else { return }
                 comparisons = frames
@@ -701,7 +770,7 @@ struct ContentView: View {
                 Divider()
                 HStack {
                     Button(lang("Save recipe", "保存配方")) {
-                        if let bytes = try? JSONEncoder().encode(settings) { recipe = String(decoding: bytes, as: UTF8.self) }
+                        if let bytes = try? JSONEncoder().encode(settings.framed(Framing())) { recipe = String(decoding: bytes, as: UTF8.self) }
                     }
                     Spacer()
                     Button(lang("Apply saved", "应用配方")) { if let s = saved { apply(s) } }.disabled(saved == nil)
@@ -732,7 +801,11 @@ struct ContentView: View {
         saving = Task {
             defer { saving = nil }
             let worker = Task.detached(priority: .userInitiated) {
-                if let photo { return try photo.export(shift: params.shift, ev: params.ev, type: type, green: params.green, blue: params.blue, grade: params.grade) }
+                if let photo {
+                    return try photo.export(shift: params.shift, ev: params.ev, type: type,
+                                            green: params.green, blue: params.blue, grade: params.grade,
+                                            framing: params.geometry)
+                }
                 return try PhotoSource.encode(frame, type: type)
             }
             do {
@@ -777,9 +850,14 @@ struct ContentView: View {
              "editor.split", lit: splitView) { splitView.toggle() }
     }
 
+    private func cropTools() {
+        editing(false)
+        showCrop = true
+    }
+
     private func toolbar(width: CGFloat) -> some View {
-        let wide = width >= 590
-        let compact = width < 410
+        let wide = width >= 660
+        let compact = width < 460
         return HStack(spacing: wide ? 6 : 0) {
             tool(lang("Projects", "返回项目"), "chevron.left", "editor.back") {
                 completeEdit(back)
@@ -798,8 +876,13 @@ struct ContentView: View {
             }
             Spacer(minLength: 0)
             if wide && !adjusting && completed != settings { ProgressView().controlSize(.small) }
+            if width >= 360 {
+                tool(lang("Crop, rotate and correct lens", "裁切、旋转与镜头校正"), "crop.rotate",
+                     "editor.crop", lit: settings.framing != nil, action: cropTools)
+                    .accessibilityValue(settings.framing == nil ? "0" : "1")
+            }
             compareButton
-            gridButton
+            gridButton.disabled(!ready)
             if wide {
                 tool(lang("Show or hide film stocks", "显示或隐藏胶片栏"), "film", "editor.films",
                      lit: strip) { strip.toggle() }
@@ -808,6 +891,10 @@ struct ContentView: View {
             } else {
                 adjustmentsButton
                 Menu {
+                    if width < 360 {
+                        Button(lang("Crop, rotate and correct lens", "裁切、旋转与镜头校正"), action: cropTools)
+                            .accessibilityIdentifier("editor.crop")
+                    }
                     if compact {
                         Button(lang("Undo", "撤销")) { history.undo() }.disabled(!history.canUndo)
                         Button(lang("Redo", "重做")) { history.redo() }.disabled(!history.canRedo)
@@ -829,18 +916,20 @@ struct ContentView: View {
     private func exportMenu(wide: Bool) -> some View {
         Menu {
             if let result = output {
-                let w = project.original.width
-                let h = project.original.height
+                let size = settings.geometry.pixels(project.original.width, project.original.height)
+                let w = Int(size.width)
+                let h = Int(size.height)
+                let tooLarge = project.original.width > 50_000_000 / project.original.height
                 if project.original.isARW { Text(project.original.alpha7CII ? "Sony α7C II · ARW" : "Sony ARW") }
                 Button(lang("Save preview PNG", "保存预览 PNG") + " · \(result.width) × \(result.height)") {
                     save(result, as: .png, previewOnly: true)
                 }
-                Section(lang("Full size", "原尺寸") + " · \(w) × \(h) · sRGB") {
+                Section(lang("Full resolution", "全分辨率") + " · \(w) × \(h) · sRGB") {
                     Button(lang("Save JPEG", "保存 JPEG")) { save(result, as: .jpeg) }
                     Button(lang("Save PNG", "保存 PNG")) { save(result, as: .png) }
                 }
-                .disabled(w > 50_000_000 / h)
-                if w > 50_000_000 / h { Text(lang("Over 50 MP · preview only", "超出 5000 万像素，仅可保存预览")) }
+                .disabled(tooLarge)
+                if tooLarge { Text(lang("Over 50 MP · preview only", "超出 5000 万像素，仅可保存预览")) }
                 let image = Image(decorative: result, scale: 1)
                 ShareLink(item: image, preview: SharePreview("Emulsion", image: image)) { Text(lang("Share preview", "分享预览图")) }
             }
@@ -849,7 +938,7 @@ struct ContentView: View {
                 .background(accent, in: Capsule()).foregroundStyle(.black).frame(minHeight: 44)
         }
         .accessibilityIdentifier("editor.export")
-        .disabled(adjusting || completed != settings || output == nil)
+        .disabled(!ready || adjusting || completed != settings || output == nil)
     }
 
     var body: some View {
@@ -890,6 +979,10 @@ struct ContentView: View {
             if phase != .active { editing(false); _ = persist(settings) }
         }
         .onChange(of: panel) { _, showing in if !showing { editing(false) } }
+        .fullScreenCover(isPresented: $showCrop) {
+            CropEditor(project: project, settings: settings, commit: changeFrame, cancel: { showCrop = false })
+                .environment(\.appLanguage, lang)
+        }
         .sheet(item: $inspectStock) { film in FilmInfo(film: film, mode: settings.grade.printBalance) }
         .statusBarHidden(true)
         .alert("Emulsion", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
@@ -910,11 +1003,12 @@ struct ContentView: View {
         }
         .onChange(of: showSave) { _, active in if !active { document = nil } }
         .onDisappear { saving?.cancel() }
-        .task(id: adjusting) {
-            if adjusting { await streamDrafts() }
+        .task(id: settings.geometry) { await prepareFrame(settings.geometry) }
+        .task(id: adjusting && ready) {
+            if adjusting && ready { await streamDrafts() }
         }
-        .task(id: settled) {
-            guard let params = settled else { return }
+        .task(id: readySettings) {
+            guard let params = readySettings else { return }
             await finishPreview(params)
         }
     }
@@ -923,7 +1017,7 @@ struct ContentView: View {
     // never cancels a frame just because another slider tick arrived.
     private func streamDrafts() async {
         var previous: Settings?
-        let source = project.draft
+        let source = prepared.draft
         while adjusting && !Task.isCancelled {
             let params = settings
             if previous == params {
@@ -948,7 +1042,7 @@ struct ContentView: View {
     }
 
     private func finishPreview(_ params: Settings) async {
-            let source = project.frame
+            let source = prepared.frame
             let job = Task.detached(priority: .userInitiated) { params.render(source) }
             let result = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
             guard !Task.isCancelled, !adjusting, settings == params else { return }

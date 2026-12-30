@@ -79,6 +79,80 @@ final class EditorInteractionTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["项目"].waitForExistence(timeout: 10))
         tap("project.open")
+        if part == "framing" {
+            func waitEnabled(_ id: String) {
+                let element = control(id)
+                XCTAssertTrue(element.waitForExistence(timeout: 12), "Missing \(id)")
+                let condition = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
+                XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 15), .completed, id)
+            }
+            tap("editor.grid")
+            waitEnabled("compare.kodak_gold_200")
+            shot("gold-comparison")
+            tap("compare.kodak_gold_200")
+            XCTAssertTrue(control("stock.kodak_gold_200").waitForExistence(timeout: 8))
+            XCTAssertTrue(control("stock.kodak_gold_200").isSelected)
+            tap("editor.crop")
+            tap("crop.cw")
+            XCTAssertEqual(control("crop.size").label, "432 × 768")
+            tap("crop.cancel")
+            XCTAssertTrue(control("editor.crop").waitForExistence(timeout: 6))
+            XCTAssertEqual(control("editor.crop").value as? String, "0")
+            tap("editor.crop")
+            tap("crop.cw")
+            tap("crop.ratio.square")
+            waitEnabled("crop.done")
+            XCTAssertEqual(control("crop.size").label, "432 × 432")
+            let guides = control("crop.guides")
+            XCTAssertTrue(guides.waitForExistence(timeout: 8))
+            let prior = guides.value as? String
+            let centre = guides.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            centre.press(forDuration: 0.08, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 46)))
+            XCTAssertNotEqual(guides.value as? String, prior)
+            let moved = guides.value as? String
+            shot("square-crop")
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(app.buttons["镜头"].waitForExistence(timeout: 6))
+            app.buttons["镜头"].tap()
+            let lens = app.sliders["lens.distortion"]
+            XCTAssertTrue(lens.waitForExistence(timeout: 6))
+            let base = lens.value as? String
+            lens.adjust(toNormalizedSliderPosition: 0.72)
+            XCTAssertNotEqual(base, lens.value as? String)
+            let chosen = lens.value as? String
+            app.sliders["lens.falloff"].adjust(toNormalizedSliderPosition: 0.64)
+            waitEnabled("crop.done")
+            shot("lens-and-grid")
+            tap("lens.before")
+            XCTAssertFalse(control("crop.done").isEnabled)
+            tap("lens.before")
+            waitEnabled("crop.done")
+            tap("crop.done")
+            waitEnabled("editor.export")
+            XCTAssertEqual(control("editor.crop").value as? String, "1")
+            tap("editor.undo")
+            waitEnabled("editor.export")
+            XCTAssertEqual(control("editor.crop").value as? String, "0")
+            XCTAssertTrue(control("stock.kodak_gold_200").isSelected)
+            tap("editor.redo")
+            waitEnabled("editor.export")
+            tap("editor.split")
+            XCTAssertTrue(control("photo.divider").waitForExistence(timeout: 8))
+            shot("cropped-gold")
+            tap("editor.back")
+            tap("project.open")
+            waitEnabled("editor.export")
+            tap("editor.crop")
+            waitEnabled("crop.done")
+            XCTAssertEqual(control("crop.size").label, "432 × 432")
+            XCTAssertEqual(control("crop.guides").value as? String, moved)
+            app.buttons["镜头"].tap()
+            XCTAssertEqual(app.sliders["lens.distortion"].value as? String, chosen)
+            tap("crop.reset")
+            XCTAssertEqual(app.sliders["lens.distortion"].value as? String, base)
+            tap("crop.cancel")
+            return
+        }
         if part == "canvas" {
         tap("editor.split")
         let divider = control("photo.divider")
@@ -154,6 +228,7 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertEqual(slider.value as? String, edited)
     }
 
+    @MainActor func testGoldFramingAndLens() throws { try exercise("framing") }
     @MainActor func testLanguageAndImport() throws { try exercise("library") }
     @MainActor func testSplitAndZoom() throws { try exercise("canvas") }
     @MainActor func testSliderAndRelaunch() throws { try exercise("edit") }

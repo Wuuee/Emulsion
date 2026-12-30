@@ -30,6 +30,37 @@ struct OpenProject: Identifiable {
     }
 }
 
+// Cache spatial work separately from film processing. A slider tick only
+// re-grades these frames, even on a full-resolution ARW project.
+struct FramedInput {
+    let geometry: Framing
+    let frame: CGImage
+    let draft: CGImage
+
+    init(_ project: OpenProject) {
+        geometry = Framing()
+        frame = project.frame
+        draft = project.draft
+    }
+
+    init(_ project: OpenProject, applying geometry: Framing) throws {
+        let source = try project.source(lens: geometry.lens)
+        guard let result = geometry.image(source) else { throw PhotoError.render }
+        self.geometry = geometry
+        frame = result
+        draft = try PhotoSource.reduced(result, edge: 512)
+    }
+}
+
+extension OpenProject {
+    func source(lens: Bool?) throws -> CGImage {
+        if let lens, original.lensDefault != lens {
+            return try original.decode(preview: true, lens: lens)
+        }
+        return frame
+    }
+}
+
 enum ProjectError: Error { case corrupt, save }
 
 // An immutable original, a small ungraded thumbnail, and one replaceable
@@ -126,9 +157,30 @@ struct ProjectDisk: Sendable {
     }
 
     func cover(_ record: PhotoProject) throws -> CGImage {
-        let data = try Data(contentsOf: folder(record.id).appendingPathComponent("thumb.jpg"))
-        let cover = try PhotoSource(data).decode(preview: true)
-        return record.settings.render(cover) ?? cover
+        let geometry = record.settings.geometry
+        let base: CGImage
+        if let lens = geometry.lens, record.raw {
+            // Cache a small ungraded thumbnail per decoder setting. The
+            // original is immutable and the cache is safe to regenerate.
+            let folder = folder(record.id)
+            let path = folder.appendingPathComponent(lens ? "lens-on.jpg" : "lens-off.jpg")
+            if let bytes = try? Data(contentsOf: path),
+               let cached = try? PhotoSource(bytes).decode(preview: true) {
+                base = cached
+            } else {
+                let data = try Data(contentsOf: folder.appendingPathComponent("original"), options: .mappedIfSafe)
+                let raw = try PhotoSource(data, rawHint: true, arwHint: record.arw == true)
+                try Task.checkCancellation()
+                base = try raw.develop(edge: 420, lens: lens)
+                try Task.checkCancellation()
+                try? PhotoSource.encode(base, type: .jpeg).write(to: path, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+        } else {
+            let data = try Data(contentsOf: folder(record.id).appendingPathComponent("thumb.jpg"))
+            base = try PhotoSource(data).decode(preview: true)
+        }
+        guard let cover = geometry.image(base), let result = record.settings.render(cover) else { throw PhotoError.render }
+        return result
     }
 
     func importFile(_ url: URL) throws -> OpenProject {
@@ -233,7 +285,22 @@ extension ProjectDisk {
                 let result = try checked.decode(preview: true)
                 let sample = try PhotoSource.reduced(result, edge: 128)
                 precondition(Set(sample.dataProvider!.data! as Data).count > 16)
-                return "ILCE-7CM2 \(number) ARW \(original.width)x\(original.height) preview \(opened.frame.width)x\(opened.frame.height), reopen, film, full JPEG verified."
+                var geometry = Framing()
+                geometry.turn(true)
+                geometry.crop = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+                geometry.angle = 1.25
+                geometry.distortion = -12
+                geometry.falloff = 0.35
+                if let value = original.lensDefault { geometry.lens = !value }
+                let gold = Settings.initial.choosing(.gold)
+                let composed = try replay.original.export(shift: 0, ev: 0, type: .jpeg, grade: gold.grade, framing: geometry)
+                let framed = try PhotoSource(composed)
+                let rect = geometry.pixels(original.width, original.height)
+                precondition(framed.width == Int(rect.width) && framed.height == Int(rect.height))
+                let probe = try framed.decode(preview: true)
+                precondition(Set((probe.dataProvider!.data! as Data).prefix(32768)).count > 8)
+                let native = original.lensDefault == nil ? "unavailable" : "toggled"
+                return "ILCE-7CM2 \(number) ARW \(original.width)x\(original.height) preview \(opened.frame.width)x\(opened.frame.height), reopen, film, full JPEG verified. Gold + optics + rotated crop \(framed.width)x\(framed.height) verified. System correction \(native)."
             }
             lines.append(report)
         }
@@ -273,6 +340,37 @@ extension ProjectDisk {
         precondition(reopened.draft.width <= 512 && reopened.frame.width == 768)
         let thumb = try disk.cover(first)
         precondition(thumb.width == 420)
+        var geometry = Framing()
+        geometry.turn(true)
+        geometry.crop = CGRect(x: 0.125, y: 0.25, width: 0.5, height: 0.5)
+        geometry.distortion = 43
+        geometry.falloff = 0.65
+        geometry.angle = -2.1
+        first.settings = first.settings.choosing(.gold).framed(geometry)
+        try disk.save(first)
+        let cropped = try disk.open(first.id)
+        precondition(cropped.record == first && cropped.original.data == data)
+        let view = try FramedInput(cropped, applying: geometry)
+        precondition(view.frame.width == 216 && view.frame.height == 384)
+        let card = try disk.cover(first)
+        precondition(card.height == 210 && abs(card.width - 118) <= 1)
+        let reference = first.settings.render(view.frame)!
+        for type: UTType in [.jpeg,.png] {
+            let encoded = try cropped.original.export(shift: 0, ev: first.settings.ev, type: type,
+                                                       grade: first.settings.grade, framing: geometry)
+            let output = try PhotoSource(encoded).decode(preview: false)
+            precondition(output.width == reference.width && output.height == reference.height)
+            if type == .png {
+                func colours(_ image: CGImage) -> Data {
+                    let ctx = CGContext(data: nil, width: 216, height: 384, bitsPerComponent: 8, bytesPerRow: 4*216,
+                                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                    ctx.draw(image, in: CGRect(x: 0, y: 0, width: 216, height: 384))
+                    return Data(bytes: ctx.data!, count: 216*384*4)
+                }
+                precondition(colours(output) == colours(reference))
+            }
+        }
         let untouched = try disk.read(second.id)
         precondition(untouched.settings == .initial)
         try Data([0]).write(to: disk.folder(second.id).appendingPathComponent("project.json"))
