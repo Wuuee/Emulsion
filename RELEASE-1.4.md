@@ -15,6 +15,14 @@
 - 胶片效果为独立模拟，未经厂商认证。彩色配置和印相表改编自 [Andrea Volpato 的 spektrafilm](https://github.com/andreavolpato/spektrafilm)，© 2026，采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。HP5 Plus 使用独立拟合。详见 [许可与修改记录](Emulsion.swiftpm/FilmData/CHANGELOG.txt)。
 - CI 生成的 IPA 未签名，安装前需要有效签名与设备授权。它不能直接分发给公众安装。当前没有公开下载或 App Store 上架承诺。
 
+## Build 20 · 编辑器
+
+- 镜头校正独立到主编辑器的调整面板，支持网格、校正前后切换和镜头单独重置。裁切工具保留旋转、比例、校平和取景。镜头、裁切、调色分别撤销。
+- 新增色温和色调，按导入时的显示颜色做相对白平衡调整。旧项目与旧配方缺省值为零。点滑块旁的数值恢复该项默认值。
+- 配方仅复制胶片和调色，覆盖已有配方前会询问。Xcode 构建、设备归档和未签名 IPA 保留，停止打包 Playground。
+- 真机重点检查放大状态下的畸变拖动，校正前后对照，已校正 RAW 的自动开关，横竖屏布局和跨照片配方。请先备份原件，低版本不识别新增的白平衡参数。
+- 本次程序、交互测试及说明由 Codex 辅助编写。
+
 ## Build 19 的发布准备
 
 设置中的「隐私与本机文件」可以离线查看。设备包的 PrivacyInfo.xcprivacy 以 CA92.1 声明语言和配方偏好。需按最终应用的实际行为复核 [Apple 必要原因 API 清单](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) 与 [隐私答复](https://developer.apple.com/help/app-store-connect/manage-app-information/manage-app-privacy/)。本机说明不能取代公开隐私政策网址。

@@ -15,11 +15,41 @@ struct Grade: Equatable, Codable {
     var stock: FilmStock?
     var printMode: PrintMode?
 
+    // Relative corrections on developed RGB. Missing values preserve old edits.
+    var temperature: Double?
+    var tint: Double?
+
     // Build 14 stock recipes have no print mode. Leave their pixels unchanged.
     var printBalance: PrintMode { printMode ?? (stock == nil ? .proof : .classic) }
 
     var gains: [Double] {
         [x, -0.5*x + 0.866*y, -0.5*x - 0.866*y].map { exp2(0.65 * $0) }
+    }
+}
+
+// Relative white balance in linear sRGB before the film response. Preserve
+// neutral luminance and fold the gains into the per-channel decode tables.
+private struct LinearInput {
+    let red: [Double]
+    let green: [Double]
+    let blue: [Double]
+
+    init(_ decode: [Double], _ grade: Grade) {
+        let t = (grade.temperature ?? 0) / 100
+        let m = (grade.tint ?? 0) / 100
+        guard grade.stock != .hp5 && (t != 0 || m != 0) else {
+            red = decode
+            green = decode
+            blue = decode
+            return
+        }
+        let r = exp2(0.55 * t + 0.25 * m)
+        let g = exp2(-0.25 * m)
+        let b = exp2(-0.55 * t + 0.25 * m)
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        red = decode.map { $0 * (r / y) }
+        green = decode.map { $0 * (g / y) }
+        blue = decode.map { $0 * (b / y) }
     }
 }
 
@@ -30,7 +60,7 @@ private struct GlowField {
     let scale: Int
     let samples: [Float]
 
-    init?(_ pixels: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ linear: [Double], ev: Double) {
+    init?(_ pixels: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ linear: LinearInput, ev: Double) {
         let step = max(1, (max(w,h) + 511) / 512)
         let cols = (w + step - 1) / step, rows = (h + step - 1) / step
         var a = [Float](repeating: 0, count: cols * rows)
@@ -40,8 +70,8 @@ private struct GlowField {
             let offset = y / step * cols
             for x in 0..<w {
                 let i = (y*w+x)*4
-                let l = 0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i+1])]
-                    + 0.0722 * linear[Int(pixels[i+2])]
+                let l = 0.2126 * linear.red[Int(pixels[i])] + 0.7152 * linear.green[Int(pixels[i+1])]
+                    + 0.0722 * linear.blue[Int(pixels[i+2])]
                 a[offset + x/step] += Float(min(1, max(0, (l*gain - 0.58)/0.42)))
             }
         }
@@ -175,15 +205,17 @@ enum Studio {
             let v = Double(n) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
+        let input = LinearInput(decode, grade)
         let strength = grade.halation ?? 0
         let grain = grade.grain ?? 0
-        let glow = strength > 0 ? GlowField(pixels, w, h, decode, ev: ev) : nil
+        let glow = strength > 0 ? GlowField(pixels, w, h, input, ev: ev) : nil
         if strength > 0 && glow == nil { return nil }
         let gains = mono ? [1.0, 1.0, 1.0] : grade.gains
         let contributions = (0..<3).map { channel -> [SIMD3<Double>] in
             if optical != nil { return [] }
             let coeff = SIMD3(m[0][channel], m[1][channel], m[2][channel])
-            return decode.map { coeff * $0 }
+            let values = [input.red, input.green, input.blue][channel]
+            return values.map { coeff * $0 }
         }
         let reds = contributions[0], greens = contributions[1], blues = contributions[2]
         let balance = SIMD3(gains[0], gains[1], gains[2])
@@ -208,7 +240,7 @@ enum Studio {
                 let r = Int(pixels[p]), g = Int(pixels[p+1]), b = Int(pixels[p+2])
                 var rgb: SIMD3<Double>
                 if let optical {
-                    rgb = optical.scene(SIMD3(decode[r], decode[g], decode[b])) * balance
+                    rgb = optical.scene(SIMD3(input.red[r], input.green[g], input.blue[b])) * balance
                 } else {
                     rgb = (reds[r] + greens[g] + blues[b]) * balance
                 }
@@ -318,6 +350,34 @@ extension Studio {
             let image = render(ctx.makeImage()!, shift: 0, ev: 0, grade: grade)!
             return [UInt8](image.dataProvider!.data! as Data)
         }
+        let midpoint = 128 * 4
+        let warm = frame(Grade(temperature: 60))
+        let cool = frame(Grade(temperature: -60))
+        let pink = frame(Grade(tint: 60))
+        let green = frame(Grade(tint: -60))
+        precondition(warm[midpoint] > warm[midpoint+2] && cool[midpoint] < cool[midpoint+2])
+        precondition(pink[midpoint+1] < green[midpoint+1])
+        for stock in FilmStock.allCases {
+            for mode in [PrintMode.proof, .neutral, .classic] {
+                let base = Grade(stock: stock, printMode: mode)
+                var changed = base
+                changed.temperature = 0
+                changed.tint = 0
+                let reference = frame(base)
+                precondition(reference == frame(changed))
+                changed.temperature = 47
+                changed.tint = -28
+                precondition((reference == frame(changed)) == stock.mono)
+            }
+        }
+        for temperature in [-100.0, 0, 100] {
+            for tint in [-100.0, 0, 100] {
+                let p = LinearInput([0.0, 1.0], Grade(temperature: temperature, tint: tint))
+                let luma = 0.2126*p.red[1] + 0.7152*p.green[1] + 0.0722*p.blue[1]
+                precondition(abs(luma-1) < 1e-12 && p.red[0]+p.green[0]+p.blue[0] == 0)
+            }
+        }
+        print("White balance verified: direction, legacy identity, gray luminance, stocks and print modes.")
         let legacy = frame(Grade(stock: .portra))
         precondition(legacy == frame(Grade(stock: .portra, printMode: .classic)))
         let proof = frame(Grade(stock: .portra, printMode: .proof))

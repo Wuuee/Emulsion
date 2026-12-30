@@ -90,13 +90,13 @@ final class EditorInteractionTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["项目"].waitForExistence(timeout: 10))
         tap("project.open")
+        func waitEnabled(_ id: String) {
+            let element = control(id)
+            XCTAssertTrue(element.waitForExistence(timeout: 12), "Missing \(id)")
+            let condition = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
+            XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 15), .completed, id)
+        }
         if part == "framing" {
-            func waitEnabled(_ id: String) {
-                let element = control(id)
-                XCTAssertTrue(element.waitForExistence(timeout: 12), "Missing \(id)")
-                let condition = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: element)
-                XCTAssertEqual(XCTWaiter.wait(for: [condition], timeout: 15), .completed, id)
-            }
             tap("editor.grid")
             waitEnabled("compare.kodak_gold_200")
             shot("gold-comparison")
@@ -131,6 +131,8 @@ final class EditorInteractionTests: XCTestCase {
             waitEnabled("crop.done")
             XCTAssertNotEqual(zero, level.value as? String)
             shot("straighten")
+            tap("crop.angle.reset")
+            XCTAssertEqual(level.value as? String, zero)
             tap("crop.cancel")
             XCTAssertTrue(control("editor.crop").waitForExistence(timeout: 6))
             XCTAssertEqual(control("editor.crop").value as? String, "0")
@@ -149,20 +151,6 @@ final class EditorInteractionTests: XCTestCase {
             let moved = guides.value as? String
             shot("square-crop")
             XCUIDevice.shared.orientation = .landscapeLeft
-            XCTAssertTrue(app.buttons["镜头"].waitForExistence(timeout: 6))
-            app.buttons["镜头"].tap()
-            let lens = app.sliders["lens.distortion"]
-            XCTAssertTrue(lens.waitForExistence(timeout: 6))
-            let base = lens.value as? String
-            lens.adjust(toNormalizedSliderPosition: 0.72)
-            XCTAssertNotEqual(base, lens.value as? String)
-            let chosen = lens.value as? String
-            app.sliders["lens.falloff"].adjust(toNormalizedSliderPosition: 0.64)
-            waitEnabled("crop.done")
-            shot("lens-and-grid")
-            tap("lens.before")
-            XCTAssertFalse(control("crop.done").isEnabled)
-            tap("lens.before")
             waitEnabled("crop.done")
             tap("crop.done")
             waitEnabled("editor.export")
@@ -173,6 +161,31 @@ final class EditorInteractionTests: XCTestCase {
             XCTAssertTrue(control("stock.kodak_gold_200").isSelected)
             tap("editor.redo")
             waitEnabled("editor.export")
+            tap("editor.lens")
+            XCTAssertFalse(control("crop.done").exists)
+            XCTAssertTrue(control("lens.grid").waitForExistence(timeout: 6))
+            let lens = app.sliders["lens.distortion"]
+            XCTAssertTrue(lens.waitForExistence(timeout: 6))
+            let base = lens.value as? String
+            lens.adjust(toNormalizedSliderPosition: 0.72)
+            XCTAssertNotEqual(base, lens.value as? String)
+            let chosen = lens.value as? String
+            app.sliders["lens.falloff"].adjust(toNormalizedSliderPosition: 0.64)
+            let lifted = app.sliders["lens.falloff"].value as? String
+            waitEnabled("editor.export")
+            shot("lens-and-grid")
+            tap("lens.before")
+            XCTAssertFalse(control("editor.export").isEnabled)
+            XCTAssertFalse(lens.isEnabled)
+            tap("lens.before")
+            waitEnabled("editor.export")
+            tap("lens.distortion.reset")
+            XCTAssertEqual(lens.value as? String, base)
+            XCTAssertEqual(app.sliders["lens.falloff"].value as? String, lifted)
+            tap("editor.undo")
+            waitEnabled("editor.export")
+            XCTAssertEqual(lens.value as? String, chosen)
+            tap("editor.tone")
             tap("editor.split")
             XCTAssertTrue(control("photo.divider").waitForExistence(timeout: 8))
             shot("cropped-gold")
@@ -183,11 +196,84 @@ final class EditorInteractionTests: XCTestCase {
             waitEnabled("crop.done")
             XCTAssertEqual(control("crop.size").label, "432 × 432")
             XCTAssertEqual(control("crop.guides").value as? String, moved)
-            app.buttons["镜头"].tap()
-            XCTAssertEqual(app.sliders["lens.distortion"].value as? String, chosen)
-            tap("crop.reset")
-            XCTAssertEqual(app.sliders["lens.distortion"].value as? String, base)
             tap("crop.cancel")
+            tap("editor.lens")
+            XCTAssertTrue(lens.waitForExistence(timeout: 8))
+            XCTAssertEqual(lens.value as? String, chosen)
+            XCTAssertEqual(app.sliders["lens.falloff"].value as? String, lifted)
+            tap("lens.reset")
+            waitEnabled("editor.export")
+            XCTAssertEqual(lens.value as? String, base)
+            XCTAssertEqual(control("editor.crop").value as? String, "1")
+            tap("editor.crop")
+            waitEnabled("crop.done")
+            XCTAssertEqual(control("crop.size").label, "432 × 432")
+            XCTAssertEqual(control("crop.guides").value as? String, moved)
+            tap("crop.cancel")
+            return
+        }
+        if part == "balance" {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitEnabled("editor.export")
+            let temperature = app.sliders["editor.temperature"]
+            let tint = app.sliders["editor.tint"]
+            XCTAssertTrue(temperature.waitForExistence(timeout: 12))
+            let original = temperature.value as? String
+            let startTint = tint.value as? String
+            let before = control("photo.viewport").screenshot().pngRepresentation
+            temperature.adjust(toNormalizedSliderPosition: 0.71)
+            let warm = temperature.value as? String
+            XCTAssertNotEqual(original, warm)
+            tint.adjust(toNormalizedSliderPosition: 0.36)
+            let green = tint.value as? String
+            XCTAssertNotEqual(green, startTint)
+            waitEnabled("editor.export")
+            XCTAssertNotEqual(control("photo.viewport").screenshot().pngRepresentation, before)
+            shot("white-balance")
+            tap("editor.temperature.reset")
+            XCTAssertEqual(temperature.value as? String, original)
+            XCTAssertEqual(tint.value as? String, green)
+            tap("editor.undo")
+            XCTAssertEqual(temperature.value as? String, warm)
+            tap("editor.redo")
+            tap("editor.tint.reset")
+            waitEnabled("editor.export")
+            XCTAssertEqual(tint.value as? String, startTint)
+            tap("editor.undo")
+            tap("editor.undo")
+            XCTAssertEqual(temperature.value as? String, warm)
+            XCTAssertEqual(tint.value as? String, green)
+            tap("editor.back")
+            tap("project.open")
+            XCTAssertTrue(temperature.waitForExistence(timeout: 12))
+            XCTAssertEqual(temperature.value as? String, warm)
+            XCTAssertEqual(tint.value as? String, green)
+            #if CI_PHOTOS
+            // Save in the isolated hosted simulator. Never touch a local user's preferences.
+            let viewport = app.scrollViews.containing(.slider, identifier: "editor.temperature").firstMatch
+            XCTAssertTrue(viewport.waitForExistence(timeout: 8))
+            viewport.swipeUp()
+            tap("recipe.save")
+            waitEnabled("recipe.apply")
+            shot("recipe-saved")
+            tap("editor.lens")
+            app.sliders["lens.distortion"].adjust(toNormalizedSliderPosition: 0.65)
+            let correction = app.sliders["lens.distortion"].value as? String
+            waitEnabled("editor.export")
+            tap("editor.tone")
+            tap("editor.temperature.reset")
+            viewport.swipeUp()
+            tap("recipe.save")
+            let cancel = app.alerts.buttons["取消"]
+            XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+            cancel.tap()
+            tap("recipe.apply")
+            waitEnabled("editor.export")
+            tap("editor.lens")
+            XCTAssertEqual(app.sliders["lens.distortion"].value as? String, correction)
+            tap("editor.tone")
+            XCTAssertEqual(temperature.value as? String, warm)
+            #endif
             return
         }
         if part == "canvas" {
@@ -244,6 +330,10 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertEqual(slider.value as? String, original)
         tap("editor.redo")
         XCTAssertEqual(slider.value as? String, edited)
+        tap("editor.exposure.reset")
+        XCTAssertEqual(slider.value as? String, original)
+        tap("editor.undo")
+        XCTAssertEqual(slider.value as? String, edited)
         tap("editor.split")
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         shot("landscape-split")
@@ -265,6 +355,7 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertEqual(slider.value as? String, edited)
     }
 
+    @MainActor func testWhiteBalanceAndRecipe() throws { try exercise("balance") }
     @MainActor func testGoldFramingAndLens() throws { try exercise("framing") }
     @MainActor func testLanguageAndImport() throws { try exercise("library") }
     @MainActor func testSplitAndZoom() throws { try exercise("canvas") }

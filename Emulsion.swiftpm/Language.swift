@@ -113,6 +113,8 @@ struct PreferencesView: View {
                                   "索尼 α7C II 请通过「文件」选择 .ARW 原片，导入后核对项目卡片的 ARW 标记。系统解码后进行 SDR 预览和 sRGB 导出，支持的机型随 iPadOS 版本而异。"))
                 }
                 Section(language("Gestures", "操作手势")) {
+                    Text(language("Open Lens in the adjustment panel to correct distortion. Tap a slider value to reset just that control. Save a recipe to reuse film and colour on another project. Crops and lens corrections stay with the photo.",
+                                  "打开调整面板中的「镜头校正」修正畸变。点按滑块旁的数值可单独还原。保存配方后，可以在另一张照片上应用相同胶片和调色。裁切和镜头校正只属于当前照片。"))
                     Text(language("Pinch to zoom, drag to pan and double-tap to zoom or fit. Press and hold for the original. In split view, move the divider to compare before and after.",
                                   "双指缩放，放大后拖动查看细节，双击放大或复位。长按查看原图。开启前后对比后，拖动中线查看左侧原图与右侧调整效果。"))
                 }
