@@ -135,34 +135,36 @@ private struct EditHistory {
     static func verify(_ image: CGImage) {
         var h = EditHistory()
         let initial = h.current
+        smokeStage("framing")
         Framing.verify()
+        smokeStage("recipe and edit history")
         var crop = Framing()
         crop.turn(true)
         crop.fit(ratio: 1, imageAspect: 0.75)
         let geometric = initial.framed(crop)
         h.apply(geometric)
-        precondition(h.current.choosing(.gold).geometry == crop)
+        checkFixture(h.current.choosing(.gold).geometry == crop)
         h.undo()
-        precondition(h.current == initial && !h.canUndo)
+        checkFixture(h.current == initial && !h.canUndo)
         h.redo()
-        precondition(h.current == geometric)
+        checkFixture(h.current == geometric)
         h = EditHistory()
         let oldSettings = try! JSONEncoder().encode(initial)
-        precondition(!String(decoding: oldSettings, as: UTF8.self).contains("framing"))
+        checkFixture(!String(decoding: oldSettings, as: UTF8.self).contains("framing"))
         let migrated = try! JSONDecoder().decode(Settings.self, from: oldSettings)
-        precondition(migrated == initial && migrated.geometry == Framing())
-        precondition(initial.grade.stock == .portra && initial.grade.printBalance == .proof)
+        checkFixture(migrated == initial && migrated.geometry == Framing())
+        checkFixture(initial.grade.stock == .portra && initial.grade.printBalance == .proof)
         let legacy = Data(#"{"contrast":0,"saturation":0,"x":0,"y":0,"stock":"kodak_portra_400"}"#.utf8)
         let old = try! JSONDecoder().decode(Grade.self, from: legacy)
-        precondition(old.printBalance == .classic)
-        precondition(Settings(grade: old).comparison.choosing(.ektar).grade.printBalance == .classic)
-        precondition(Settings().comparison.choosing(.ektar).grade.printBalance == .proof)
+        checkFixture(old.printBalance == .classic)
+        checkFixture(Settings(grade: old).comparison.choosing(.ektar).grade.printBalance == .classic)
+        checkFixture(Settings().comparison.choosing(.ektar).grade.printBalance == .proof)
         h.apply(initial.printing(.neutral))
-        precondition(h.current.grade.printBalance == .neutral)
+        checkFixture(h.current.grade.printBalance == .neutral)
         h.undo()
-        precondition(h.current == initial)
+        checkFixture(h.current == initial)
         h.redo()
-        precondition(h.current == initial.printing(.neutral))
+        checkFixture(h.current == initial.printing(.neutral))
         h = EditHistory()
         var test = initial
         test.ev = -0.67
@@ -171,33 +173,33 @@ private struct EditHistory {
         h.apply(test)
         h.apply(test.choosing(.hp5))
         let mono = h.current
-        precondition(mono.choosing(.ektar) == test)
+        checkFixture(mono.choosing(.ektar) == test)
         var balanced = test
         balanced.grade.temperature = 27
         balanced.grade.tint = -18
-        precondition(balanced.valid && balanced.choosing(.hp5).choosing(.ektar) == balanced)
+        checkFixture(balanced.valid && balanced.choosing(.hp5).choosing(.ektar) == balanced)
         var bad = balanced
         bad.grade.tint = 101
-        precondition(!bad.valid)
+        checkFixture(!bad.valid)
         let recipe = try! JSONEncoder().encode(balanced.framed(crop).colourRecipe)
         let decodedRecipe = try! JSONDecoder().decode(Settings.self, from: recipe)
-        precondition(decodedRecipe == balanced && decodedRecipe.geometry == Framing())
+        checkFixture(decodedRecipe == balanced && decodedRecipe.geometry == Framing())
         let json = try! JSONEncoder().encode(mono)
         let decoded = try! JSONDecoder().decode(Settings.self, from: json)
-        precondition(decoded == mono && decoded.valid)
+        checkFixture(decoded == mono && decoded.valid)
         let bytesMono = mono.render(image)!.dataProvider!.data! as Data
         for i in stride(from: 0, to: bytesMono.count, by: 4) {
-            precondition(bytesMono[i] == bytesMono[i+1] && bytesMono[i] == bytesMono[i+2])
+            checkFixture(bytesMono[i] == bytesMono[i+1] && bytesMono[i] == bytesMono[i+2])
         }
         h.undo()
-        precondition(h.current == test)
+        checkFixture(h.current == test)
         h.redo()
-        precondition(h.current == mono)
+        checkFixture(h.current == mono)
         h = EditHistory()
         let look = Settings(shift: 25, ev: 0.25, revision: 99)
         h.apply(look)
         let first = h.current
-        precondition(first.revision == 0 && first.matches(look))
+        checkFixture(first.revision == 0 && first.matches(look))
         h.editing(true)
         for i in 1...100 {
             var v = h.current
@@ -216,28 +218,28 @@ private struct EditHistory {
             return pixels as Data
         }
         let output = bytes(edited)
-        precondition(output != bytes(first))
+        checkFixture(output != bytes(first))
         h.undo()
-        precondition(h.current == first && h.canRedo)
+        checkFixture(h.current == first && h.canRedo)
         h.undo()
-        precondition(h.current == initial && !h.canUndo)
+        checkFixture(h.current == initial && !h.canUndo)
         h.redo()
         h.editing(true)
         h.update(initial)
         h.update(first)
         h.editing(false)
         h.apply(first)
-        precondition(h.canRedo)
+        checkFixture(h.canRedo)
         h.redo()
-        precondition(h.current == edited && bytes(h.current) == output)
+        checkFixture(h.current == edited && bytes(h.current) == output)
         h.undo()
         h.apply(initial)
-        precondition(!h.canRedo)
+        checkFixture(!h.canRedo)
         for i in 1...60 { h.apply(Settings(ev: Double(i) / 100)) }
         for _ in 0..<51 { h.undo() }
-        precondition(!h.canUndo && h.current.ev == 0.1)
+        checkFixture(!h.canUndo && h.current.ev == 0.1)
         h.changePhoto()
-        precondition(!h.canRedo && !h.canUndo && h.current.revision == 1)
+        checkFixture(!h.canRedo && !h.canUndo && h.current.revision == 1)
     }
     #endif
 }
@@ -1251,6 +1253,7 @@ struct ContentView: View {
                 smokeStage("finish, history and export checks")
                 let stats = Studio.verifyFinish()
                 EditHistory.verify(source)
+                smokeStage("export round trip")
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
                 smokeStage("wait for strip")
