@@ -36,15 +36,30 @@ struct FramedInput {
     let geometry: Framing
     let frame: CGImage
     let draft: CGImage
+    // Unframed input at the selected system correction. Reuse during a
+    // manual lens drag instead of developing an ARW for every change.
+    let lensDraft: CGImage
+    let alternate: CGImage?
 
     init(_ project: OpenProject) {
         geometry = Framing()
         frame = project.frame
         draft = project.draft
+        lensDraft = project.draft
+        alternate = nil
     }
 
-    init(_ project: OpenProject, applying geometry: Framing) throws {
-        let source = try project.source(lens: geometry.lens)
+    init(_ project: OpenProject, applying geometry: Framing, cachedAlternate: CGImage? = nil) throws {
+        let source: CGImage
+        if let lens = geometry.lens, lens != project.original.lensDefault {
+            source = try cachedAlternate ?? project.source(lens: lens)
+            alternate = source
+            lensDraft = try PhotoSource.reduced(source, edge: 512)
+        } else {
+            source = project.frame
+            alternate = cachedAlternate
+            lensDraft = project.draft
+        }
         guard let result = geometry.image(source) else { throw PhotoError.render }
         self.geometry = geometry
         frame = result
@@ -366,6 +381,8 @@ extension ProjectDisk {
         let second = try disk.create(data).record
         first.settings.ev = 0.6
         first.settings.grade.stock = .ektar
+        first.settings.grade.temperature = 34
+        first.settings.grade.tint = -15
         first.title = "试印"
         try disk.save(first)
         let reopened = try disk.open(first.id)

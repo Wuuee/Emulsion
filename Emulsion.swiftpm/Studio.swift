@@ -15,11 +15,41 @@ struct Grade: Equatable, Codable {
     var stock: FilmStock?
     var printMode: PrintMode?
 
+    // Relative corrections on developed RGB. Missing values preserve old edits.
+    var temperature: Double?
+    var tint: Double?
+
     // Build 14 stock recipes have no print mode. Leave their pixels unchanged.
     var printBalance: PrintMode { printMode ?? (stock == nil ? .proof : .classic) }
 
     var gains: [Double] {
         [x, -0.5*x + 0.866*y, -0.5*x - 0.866*y].map { exp2(0.65 * $0) }
+    }
+}
+
+// Relative white balance in linear sRGB before the film response. Preserve
+// neutral luminance and fold the gains into the per-channel decode tables.
+private struct LinearInput {
+    let red: [Double]
+    let green: [Double]
+    let blue: [Double]
+
+    init(_ decode: [Double], _ grade: Grade) {
+        let t = (grade.temperature ?? 0) / 100
+        let m = (grade.tint ?? 0) / 100
+        guard grade.stock != .hp5 && (t != 0 || m != 0) else {
+            red = decode
+            green = decode
+            blue = decode
+            return
+        }
+        let r = exp2(0.55 * t + 0.25 * m)
+        let g = exp2(-0.25 * m)
+        let b = exp2(-0.55 * t + 0.25 * m)
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        red = decode.map { $0 * (r / y) }
+        green = decode.map { $0 * (g / y) }
+        blue = decode.map { $0 * (b / y) }
     }
 }
 
@@ -30,7 +60,7 @@ private struct GlowField {
     let scale: Int
     let samples: [Float]
 
-    init?(_ pixels: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ linear: [Double], ev: Double) {
+    init?(_ pixels: UnsafeMutablePointer<UInt8>, _ w: Int, _ h: Int, _ linear: LinearInput, ev: Double) {
         let step = max(1, (max(w,h) + 511) / 512)
         let cols = (w + step - 1) / step, rows = (h + step - 1) / step
         var a = [Float](repeating: 0, count: cols * rows)
@@ -40,8 +70,8 @@ private struct GlowField {
             let offset = y / step * cols
             for x in 0..<w {
                 let i = (y*w+x)*4
-                let l = 0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i+1])]
-                    + 0.0722 * linear[Int(pixels[i+2])]
+                let l = 0.2126 * linear.red[Int(pixels[i])] + 0.7152 * linear.green[Int(pixels[i+1])]
+                    + 0.0722 * linear.blue[Int(pixels[i+2])]
                 a[offset + x/step] += Float(min(1, max(0, (l*gain - 0.58)/0.42)))
             }
         }
@@ -175,15 +205,17 @@ enum Studio {
             let v = Double(n) / 255
             return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
         }
+        let input = LinearInput(decode, grade)
         let strength = grade.halation ?? 0
         let grain = grade.grain ?? 0
-        let glow = strength > 0 ? GlowField(pixels, w, h, decode, ev: ev) : nil
+        let glow = strength > 0 ? GlowField(pixels, w, h, input, ev: ev) : nil
         if strength > 0 && glow == nil { return nil }
         let gains = mono ? [1.0, 1.0, 1.0] : grade.gains
         let contributions = (0..<3).map { channel -> [SIMD3<Double>] in
             if optical != nil { return [] }
             let coeff = SIMD3(m[0][channel], m[1][channel], m[2][channel])
-            return decode.map { coeff * $0 }
+            let values = [input.red, input.green, input.blue][channel]
+            return values.map { coeff * $0 }
         }
         let reds = contributions[0], greens = contributions[1], blues = contributions[2]
         let balance = SIMD3(gains[0], gains[1], gains[2])
@@ -208,7 +240,7 @@ enum Studio {
                 let r = Int(pixels[p]), g = Int(pixels[p+1]), b = Int(pixels[p+2])
                 var rgb: SIMD3<Double>
                 if let optical {
-                    rgb = optical.scene(SIMD3(decode[r], decode[g], decode[b])) * balance
+                    rgb = optical.scene(SIMD3(input.red[r], input.green[g], input.blue[b])) * balance
                 } else {
                     rgb = (reds[r] + greens[g] + blues[b]) * balance
                 }
@@ -244,6 +276,17 @@ enum Studio {
 }
 
 #if targetEnvironment(simulator)
+// Optimized preconditions lack source locations in a simulator console.
+// Preserve a specific failure marker even when the process exits abruptly.
+func checkFixture(_ passed: @autoclosure () -> Bool, _ detail: @autoclosure () -> String = "",
+                  file: StaticString = #fileID, line: UInt = #line) {
+    if !passed() {
+        let reason = "Fixture failed at \(file):\(line) \(detail())"
+        smokeStage(reason)
+        fatalError(reason)
+    }
+}
+
 extension Studio {
     // One row removes orientation ambiguity. The CI oracle evaluates the actual bytes
     // independently without the projected matrix or square-root lookup.
@@ -318,44 +361,91 @@ extension Studio {
             let image = render(ctx.makeImage()!, shift: 0, ev: 0, grade: grade)!
             return [UInt8](image.dataProvider!.data! as Data)
         }
+        smokeStage("white balance gray ramp")
+        let warm = frame(Grade(temperature: 60))
+        let cool = frame(Grade(temperature: -60))
+        let pink = frame(Grade(tint: 60))
+        let green = frame(Grade(tint: -60))
+        // After layer mixing and the characteristic curve, absolute green
+        // need not fall when a gray becomes magenta. Test the opponent axes.
+        let neutral = frame(Grade())
+        for level in [64, 96, 128, 160, 192] {
+            let i = level * 4
+            func tintAxis(_ pixels: [UInt8]) -> Int {
+                Int(pixels[i]) + Int(pixels[i+2]) - 2 * Int(pixels[i+1])
+            }
+            checkFixture(tintAxis(neutral) == 0, "neutral at \(level)")
+            checkFixture(warm[i] > warm[i+2] && cool[i] < cool[i+2],
+                         "temperature at \(level): \(warm[i...i+2]) \(cool[i...i+2])")
+            checkFixture(tintAxis(pink) > 0 && tintAxis(green) < 0,
+                         "tint at \(level): \(pink[i...i+2]) \(green[i...i+2])")
+        }
+        // The linear gains themselves must also move in the intended direction.
+        let magentaGain = LinearInput([1], Grade(tint: 60))
+        let greenGain = LinearInput([1], Grade(tint: -60))
+        checkFixture(magentaGain.green[0] < 1 && greenGain.green[0] > 1)
+        checkFixture(magentaGain.red[0] > 1 && magentaGain.blue[0] > 1)
+        checkFixture(greenGain.red[0] < 1 && greenGain.blue[0] < 1)
+        for stock in FilmStock.allCases {
+            for mode in [PrintMode.proof, .neutral, .classic] {
+                let base = Grade(stock: stock, printMode: mode)
+                var changed = base
+                changed.temperature = 0
+                changed.tint = 0
+                let reference = frame(base)
+                checkFixture(reference == frame(changed))
+                changed.temperature = 47
+                changed.tint = -28
+                checkFixture((reference == frame(changed)) == stock.mono, "\(stock) \(mode)")
+            }
+        }
+        for temperature in [-100.0, 0, 100] {
+            for tint in [-100.0, 0, 100] {
+                let p = LinearInput([0.0, 1.0], Grade(temperature: temperature, tint: tint))
+                let luma = 0.2126*p.red[1] + 0.7152*p.green[1] + 0.0722*p.blue[1]
+                checkFixture(abs(luma-1) < 1e-12 && p.red[0]+p.green[0]+p.blue[0] == 0)
+            }
+        }
+        print("White balance verified: direction, legacy identity, gray luminance, stocks and print modes.")
+        smokeStage("texture and highlight response")
         let legacy = frame(Grade(stock: .portra))
-        precondition(legacy == frame(Grade(stock: .portra, printMode: .classic)))
+        checkFixture(legacy == frame(Grade(stock: .portra, printMode: .classic)))
         let proof = frame(Grade(stock: .portra, printMode: .proof))
-        precondition(proof != legacy && proof != frame(Grade(stock: .portra, printMode: .neutral)))
-        precondition(proof != frame(Grade(x: 0.3, stock: .portra, printMode: .proof)))
-        precondition(proof != frame(Grade(protection: 1, stock: .portra, printMode: .proof)))
-        precondition(proof != frame(Grade(grain: 1, stock: .portra, printMode: .proof)))
-        precondition(frame(Grade(stock: .hp5)) == frame(Grade(stock: .hp5, printMode: .proof)))
+        checkFixture(proof != legacy && proof != frame(Grade(stock: .portra, printMode: .neutral)))
+        checkFixture(proof != frame(Grade(x: 0.3, stock: .portra, printMode: .proof)))
+        checkFixture(proof != frame(Grade(protection: 1, stock: .portra, printMode: .proof)))
+        checkFixture(proof != frame(Grade(grain: 1, stock: .portra, printMode: .proof)))
+        checkFixture(frame(Grade(stock: .hp5)) == frame(Grade(stock: .hp5, printMode: .proof)))
         let hard = frame(Grade(contrast: 0.5))
         let soft = frame(Grade(contrast: 0.5, protection: 1))
         let values = (0..<256).map { soft[$0*4] }
-        precondition(zip(values, values.dropFirst()).allSatisfy { $0.0 <= $0.1 })
+        checkFixture(zip(values, values.dropFirst()).allSatisfy { $0.0 <= $0.1 })
         for i in 0..<256 {
             let p = i * 4
-            precondition(soft[p] == soft[p+1])
-            precondition(soft[p] == soft[p+2])
+            checkFixture(soft[p] == soft[p+1])
+            checkFixture(soft[p] == soft[p+2])
         }
         let clipped = (0..<256).filter { hard[$0*4] == 255 }
-        precondition(clipped.count > 10 && Set(clipped.map { soft[$0*4] }).count >= 4)
+        checkFixture(clipped.count > 10 && Set(clipped.map { soft[$0*4] }).count >= 4)
         let plain = frame(Grade())
         let textured = frame(Grade(grain: 1))
-        precondition(textured != plain && textured == frame(Grade(grain: 1)))
+        checkFixture(textured != plain && textured == frame(Grade(grain: 1)))
         for i in 0..<(w*h) {
             let delta = Int(textured[4*i]) - Int(plain[4*i])
-            precondition(abs(delta) <= 25 && textured[4*i] == textured[4*i+1])
+            checkFixture(abs(delta) <= 25 && textured[4*i] == textured[4*i+1])
         }
         ctx.setFillColor(gray: 0, alpha: 1)
         ctx.fill(CGRect(x: 0,y: 0,width: 256,height: 32))
         ctx.setFillColor(gray: 1, alpha: 1)
         ctx.fill(CGRect(x: 128,y: 0,width: 128,height: 32))
         let base = frame(Grade()), halo = frame(Grade(halation: 1))
-        precondition(halo[127*4] > base[127*4] && halo[127*4] > halo[127*4+1])
-        precondition(halo[4] == base[4] && halo[240*4] == base[240*4])
+        checkFixture(halo[127*4] > base[127*4] && halo[127*4] > halo[127*4+1])
+        checkFixture(halo[4] == base[4] && halo[240*4] == base[240*4])
         let printBase = frame(Grade(stock: .ektar, printMode: .proof))
         let printHalo = frame(Grade(halation: 1, stock: .ektar, printMode: .proof))
-        precondition(printHalo[127*4] > printBase[127*4] && printHalo[4] == printBase[4])
+        checkFixture(printHalo[127*4] > printBase[127*4] && printHalo[4] == printBase[4])
         let steps = Set(clipped.map { soft[$0*4] }).count
-        return "Clipped gray inputs: \(clipped.count), distinct protected outputs: \(steps)."
+        return "White balance at 5 gray levels, linear gains, neutral luminance and all stock modes verified. Clipped gray inputs: \(clipped.count), distinct protected outputs: \(steps)."
     }
 }
 #endif

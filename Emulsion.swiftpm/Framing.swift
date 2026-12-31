@@ -24,6 +24,22 @@ struct Framing: Codable, Equatable, Sendable {
             && abs(distortion) <= 100 && abs(falloff) <= 2
     }
 
+    var withoutLens: Framing {
+        var copy = self
+        copy.distortion = 0
+        copy.falloff = 0
+        copy.lens = nil
+        return copy
+    }
+
+    // Showing the uncorrected photo temporarily overrides a default-on RAW
+    // decoder. Reset, in contrast, restores the decoder default.
+    func uncorrected(defaultOn: Bool?) -> Framing {
+        var copy = withoutLens
+        if defaultOn == true { copy.lens = false }
+        return copy
+    }
+
     var uncut: Framing {
         var copy = self
         copy.crop = Self.full

@@ -49,11 +49,20 @@ struct Settings: Equatable, Codable {
 
     var valid: Bool {
         let channels = [grade.grain, grade.protection, grade.halation]
-        return geometry.valid && abs(shift) <= 50 && abs(green) <= 30 && abs(blue) <= 50 && abs(ev) <= 2
+        let whiteBalance = [grade.temperature, grade.tint]
+        return whiteBalance.allSatisfy { (-100.0...100.0).contains($0 ?? 0) }
+            && geometry.valid && abs(shift) <= 50 && abs(green) <= 30 && abs(blue) <= 50 && abs(ev) <= 2
             && abs(grade.contrast) <= 0.5 && abs(grade.saturation) <= 1
             && hypot(grade.x,grade.y) <= 1.000001
             && channels.allSatisfy { (0.0...1.0).contains($0 ?? 0) }
     }
+    // Colour and finish travel between photos. Lens and crop stay local.
+    var colourRecipe: Settings {
+        var copy = framed(Framing())
+        copy.revision = 0
+        return copy
+    }
+
     func matches(_ other: Settings) -> Bool {
         var copy = other
         copy.revision = revision
@@ -126,34 +135,36 @@ private struct EditHistory {
     static func verify(_ image: CGImage) {
         var h = EditHistory()
         let initial = h.current
+        smokeStage("framing")
         Framing.verify()
+        smokeStage("recipe and edit history")
         var crop = Framing()
         crop.turn(true)
         crop.fit(ratio: 1, imageAspect: 0.75)
         let geometric = initial.framed(crop)
         h.apply(geometric)
-        precondition(h.current.choosing(.gold).geometry == crop)
+        checkFixture(h.current.choosing(.gold).geometry == crop)
         h.undo()
-        precondition(h.current == initial && !h.canUndo)
+        checkFixture(h.current == initial && !h.canUndo)
         h.redo()
-        precondition(h.current == geometric)
+        checkFixture(h.current == geometric)
         h = EditHistory()
         let oldSettings = try! JSONEncoder().encode(initial)
-        precondition(!String(decoding: oldSettings, as: UTF8.self).contains("framing"))
+        checkFixture(!String(decoding: oldSettings, as: UTF8.self).contains("framing"))
         let migrated = try! JSONDecoder().decode(Settings.self, from: oldSettings)
-        precondition(migrated == initial && migrated.geometry == Framing())
-        precondition(initial.grade.stock == .portra && initial.grade.printBalance == .proof)
+        checkFixture(migrated == initial && migrated.geometry == Framing())
+        checkFixture(initial.grade.stock == .portra && initial.grade.printBalance == .proof)
         let legacy = Data(#"{"contrast":0,"saturation":0,"x":0,"y":0,"stock":"kodak_portra_400"}"#.utf8)
         let old = try! JSONDecoder().decode(Grade.self, from: legacy)
-        precondition(old.printBalance == .classic)
-        precondition(Settings(grade: old).comparison.choosing(.ektar).grade.printBalance == .classic)
-        precondition(Settings().comparison.choosing(.ektar).grade.printBalance == .proof)
+        checkFixture(old.printBalance == .classic)
+        checkFixture(Settings(grade: old).comparison.choosing(.ektar).grade.printBalance == .classic)
+        checkFixture(Settings().comparison.choosing(.ektar).grade.printBalance == .proof)
         h.apply(initial.printing(.neutral))
-        precondition(h.current.grade.printBalance == .neutral)
+        checkFixture(h.current.grade.printBalance == .neutral)
         h.undo()
-        precondition(h.current == initial)
+        checkFixture(h.current == initial)
         h.redo()
-        precondition(h.current == initial.printing(.neutral))
+        checkFixture(h.current == initial.printing(.neutral))
         h = EditHistory()
         var test = initial
         test.ev = -0.67
@@ -162,23 +173,33 @@ private struct EditHistory {
         h.apply(test)
         h.apply(test.choosing(.hp5))
         let mono = h.current
-        precondition(mono.choosing(.ektar) == test)
+        checkFixture(mono.choosing(.ektar) == test)
+        var balanced = test
+        balanced.grade.temperature = 27
+        balanced.grade.tint = -18
+        checkFixture(balanced.valid && balanced.choosing(.hp5).choosing(.ektar) == balanced)
+        var bad = balanced
+        bad.grade.tint = 101
+        checkFixture(!bad.valid)
+        let recipe = try! JSONEncoder().encode(balanced.framed(crop).colourRecipe)
+        let decodedRecipe = try! JSONDecoder().decode(Settings.self, from: recipe)
+        checkFixture(decodedRecipe == balanced && decodedRecipe.geometry == Framing())
         let json = try! JSONEncoder().encode(mono)
         let decoded = try! JSONDecoder().decode(Settings.self, from: json)
-        precondition(decoded == mono && decoded.valid)
+        checkFixture(decoded == mono && decoded.valid)
         let bytesMono = mono.render(image)!.dataProvider!.data! as Data
         for i in stride(from: 0, to: bytesMono.count, by: 4) {
-            precondition(bytesMono[i] == bytesMono[i+1] && bytesMono[i] == bytesMono[i+2])
+            checkFixture(bytesMono[i] == bytesMono[i+1] && bytesMono[i] == bytesMono[i+2])
         }
         h.undo()
-        precondition(h.current == test)
+        checkFixture(h.current == test)
         h.redo()
-        precondition(h.current == mono)
+        checkFixture(h.current == mono)
         h = EditHistory()
         let look = Settings(shift: 25, ev: 0.25, revision: 99)
         h.apply(look)
         let first = h.current
-        precondition(first.revision == 0 && first.matches(look))
+        checkFixture(first.revision == 0 && first.matches(look))
         h.editing(true)
         for i in 1...100 {
             var v = h.current
@@ -197,28 +218,28 @@ private struct EditHistory {
             return pixels as Data
         }
         let output = bytes(edited)
-        precondition(output != bytes(first))
+        checkFixture(output != bytes(first))
         h.undo()
-        precondition(h.current == first && h.canRedo)
+        checkFixture(h.current == first && h.canRedo)
         h.undo()
-        precondition(h.current == initial && !h.canUndo)
+        checkFixture(h.current == initial && !h.canUndo)
         h.redo()
         h.editing(true)
         h.update(initial)
         h.update(first)
         h.editing(false)
         h.apply(first)
-        precondition(h.canRedo)
+        checkFixture(h.canRedo)
         h.redo()
-        precondition(h.current == edited && bytes(h.current) == output)
+        checkFixture(h.current == edited && bytes(h.current) == output)
         h.undo()
         h.apply(initial)
-        precondition(!h.canRedo)
+        checkFixture(!h.canRedo)
         for i in 1...60 { h.apply(Settings(ev: Double(i) / 100)) }
         for _ in 0..<51 { h.undo() }
-        precondition(!h.canUndo && h.current.ev == 0.1)
+        checkFixture(!h.canUndo && h.current.ev == 0.1)
         h.changePhoto()
-        precondition(!h.canRedo && !h.canUndo && h.current.revision == 1)
+        checkFixture(!h.canRedo && !h.canUndo && h.current.revision == 1)
     }
     #endif
 }
@@ -241,8 +262,26 @@ struct ContentView: View {
     @State private var showCrop = false
     @State private var prepared: FramedInput
     @State private var prepareError = false
-    private var ready: Bool { prepared.geometry == settings.geometry }
-    private var readySettings: Settings? { ready ? settled : nil }
+    @State private var lensTab = false
+    @State private var lensBefore = false
+    @State private var lensGrid = true
+    @State private var recipeNotice = ""
+    @State private var replaceRecipe = false
+    private struct LensSample {
+        let params: Settings
+        let source: CGImage
+        let result: CGImage
+    }
+    @State private var lensSample: LensSample?
+
+    private var inspectingLens: Bool { panel && lensTab && lensBefore }
+    private var draggingLens: Bool { panel && lensTab && adjusting }
+    private var displayGeometry: Framing {
+        inspectingLens ? settings.geometry.uncorrected(defaultOn: project.original.lensDefault) : settings.geometry
+    }
+    private var preparation: Framing? { draggingLens ? nil : displayGeometry }
+    private var ready: Bool { prepared.geometry == displayGeometry }
+    private var readySettings: Settings? { ready ? settled?.framed(displayGeometry) : nil }
 
     init(project: OpenProject, persist: @escaping (Settings) -> Bool, back: @escaping () -> Void,
          preferences: @escaping () -> Void, photos: @escaping () -> Void, files: @escaping () -> Void) {
@@ -487,15 +526,17 @@ struct ContentView: View {
         completed = nil
         output = nil
         thumbs.removeAll()
-        let item = project
-        let job = Task.detached(priority: .userInitiated) { try FramedInput(item, applying: value) }
+        let item = project, alternate = prepared.alternate
+        let job = Task.detached(priority: .userInitiated) {
+            try FramedInput(item, applying: value, cachedAlternate: alternate)
+        }
         do {
             let input = try await withTaskCancellationHandler(operation: { try await job.value },
                                                                onCancel: { job.cancel() })
-            guard !Task.isCancelled, settings.geometry == value else { return }
+            guard !Task.isCancelled, preparation == value else { return }
             prepared = input
         } catch {
-            guard !Task.isCancelled, settings.geometry == value else { return }
+            guard !Task.isCancelled, preparation == value else { return }
             prepareError = true
             message = lang.explain(error)
         }
@@ -513,14 +554,36 @@ struct ContentView: View {
     }
 
     private var preview: some View {
-        PhotoCanvas(source: prepared.frame, edited: ready ? output : nil, split: splitView)
+        let sample = !inspectingLens && !prepareError && (draggingLens || lensSample?.params == settings)
+            ? lensSample : nil
+        let main = sample?.source ?? prepared.frame
+        let detail = sample?.result ?? (ready || draggingLens ? output : nil)
+        return PhotoCanvas(source: main, edited: detail, split: splitView,
+                           lensGrid: panel && lensTab && lensGrid,
+                           layoutSize: CGSize(width: prepared.frame.width, height: prepared.frame.height))
+            .overlay(alignment: .bottom) {
+                if inspectingLens {
+                    Text(lang("Lens corrections off", "校正前"))
+                        .font(.caption.bold()).padding(8).background(.black.opacity(0.7), in: Capsule())
+                        .padding(12).allowsHitTesting(false)
+                }
+            }
             .overlay {
-                if !ready {
+                if !ready && !draggingLens && sample == nil {
                     ZStack {
                         Color.black.opacity(0.65)
                         if prepareError {
-                            Button(lang("Reset crop and lens", "重置裁切与镜头校正")) { changeFrame(Framing()) }
-                                .buttonStyle(.bordered)
+                            VStack(spacing: 10) {
+                                if inspectingLens {
+                                    Button(lang("Show corrections", "查看校正后")) { lensBefore = false }
+                                        .buttonStyle(.bordered)
+                                } else {
+                                    Button(lang("Reset lens", "重置镜头")) { changeFrame(settings.geometry.withoutLens) }
+                                        .buttonStyle(.bordered)
+                                    Button(lang("Reset crop and lens", "重置裁切与镜头校正")) { changeFrame(Framing()) }
+                                        .buttonStyle(.bordered)
+                                }
+                            }
                         } else { ProgressView() }
                     }
                 }
@@ -668,16 +731,28 @@ struct ContentView: View {
         }
     }
 
-    private func control(_ title: String, _ binding: Binding<Double>, range: ClosedRange<Double>) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(String(format: "%+.2f", binding.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
-            }.font(.caption)
-            Slider(value: binding, in: range, step: 0.01, onEditingChanged: editing).accessibilityLabel(title)
-                .accessibilityIdentifier(range.lowerBound == -2 ? "editor.exposure" : title)
+    private func control(_ title: String, _ id: String, _ binding: Binding<Double>,
+                         range: ClosedRange<Double>, paired: Bool = false) -> some View {
+        AdjustmentRow(title: title, id: "editor." + id, value: binding, range: range,
+                      pairedWithBalance: paired, editing: editing)
+    }
+
+    private let balanceSpacing: CGFloat = 2
+
+    private var whiteBalance: some View {
+        VStack(alignment: .leading, spacing: balanceSpacing) {
+            Label(lang("White balance", "白平衡"), systemImage: "thermometer.medium").font(.footnote.bold())
+            AdjustmentRow(title: lang("Temperature", "色温"), id: "editor.temperature",
+                          value: effect(\.temperature), range: -100...100, step: 1, format: "%+.0f",
+                          gradient: [.blue, .gray, .orange], editing: editing)
+            AdjustmentRow(title: lang("Tint", "色调"), id: "editor.tint",
+                          value: effect(\.tint), range: -100...100, step: 1, format: "%+.0f",
+                          gradient: [.green, .gray, Color(red: 0.98, green: 0.28, blue: 0.81)], editing: editing)
+            Text(lang("Zero keeps the imported white balance.", "零点沿用导入时的白平衡。"))
+                .font(.caption2).foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor.whiteBalance")
     }
 
     private func effect(_ key: WritableKeyPath<Grade, Double?>) -> Binding<Double> {
@@ -686,100 +761,195 @@ struct ContentView: View {
         })
     }
 
+    private func tab(_ isLens: Bool) -> some View {
+        let selected = lensTab == isLens
+        let title = isLens ? lang("Lens", "镜头校正") : lang("Adjust", "调色")
+        return Button {
+            editing(false)
+            lensBefore = false
+            lensTab = isLens
+        } label: {
+            Label(title, systemImage: isLens ? "camera.aperture" : "slider.horizontal.3")
+                .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background(selected ? Color.white.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(isLens ? "editor.lens" : "editor.tone")
+    }
+
     private func tools(split: Bool) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    if let film = settings.grade.stock {
-                        Button { inspectStock = film } label: {
-                            HStack(spacing: 6) {
-                                Text(film.name).font(.subheadline.bold()).foregroundStyle(.primary)
-                                Image(systemName: "info.circle")
-                            }.frame(minHeight: 32)
-                        }.accessibilityLabel(lang("View \(film.name) curves and source", "查看 \(film.name) 曲线与来源"))
-                    } else {
-                        Text(lang("Studio · synthetic", "工作室 · 合成风格")).font(.subheadline.bold())
-                    }
-                    Spacer()
-                    Button(lang("Reset", "重置")) {
-                        apply(Settings(grade: Grade(stock: settings.grade.stock, printMode: settings.grade.printMode)))
-                    }.font(.caption)
+        VStack(spacing: 0) {
+            HStack(spacing: 4) { tab(false); tab(true) }
+                .padding(3).background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 13))
+                .padding(.horizontal, 10).padding(.top, 10)
+            ScrollView {
+                if lensTab {
+                    LensPanel(base: project.original.lensDefault, isRAW: project.original.isRAW,
+                              edit: Binding(get: { settings.geometry }, set: { settings = settings.framed($0) }),
+                              before: $lensBefore, grid: $lensGrid, editing: editing)
+                        .padding(16)
+                } else {
+                    adjustments(split: split)
                 }
-                if let film = settings.grade.stock, !film.mono {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(settings.grade.printBalance == .classic ? lang("Legacy positive", "旧版转正") : lang("Endura · Print balance", "Endura · 印相平衡"))
-                            .font(.footnote.bold())
-                        PrintSelector(mode: Binding(get: { settings.grade.printBalance },
-                                                    set: { apply(settings.printing($0)) }))
-                        Text(settings.grade.printBalance.explanation(lang)).font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Divider()
-                let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
-                layout {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(lang("Light", "光线"), systemImage: "sun.max").font(.footnote.bold())
-                        control(lang("Exposure · EV", "曝光 · EV"), controls.ev, range: -2...2)
-                        control(lang("Contrast", "对比度"), controls.grade.contrast, range: -0.5...0.5)
-                        if settings.grade.stock != .hp5 {
-                            control(lang("Saturation", "饱和度"), controls.grade.saturation, range: -1...1)
-                        }
-                    }
-                    if settings.grade.stock == .hp5 {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label(lang("Black & white", "黑白"), systemImage: "circle.lefthalf.filled").font(.footnote.bold())
-                            Text("ILFOTEC HC 1+31 · 6½ min · 20 °C").font(.caption2)
-                            Text(lang("Color adjustments are kept for color film.", "切回彩色胶片时会恢复色彩调整。")).font(.caption).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Label(lang("Color Balance", "色彩平衡"), systemImage: "circle.hexagongrid").font(.footnote.bold())
-                                Spacer()
-                                Button { var value = settings; value.grade.x = 0; value.grade.y = 0; apply(value) } label: {
-                                    Image(systemName: "arrow.counterclockwise")
-                                }.accessibilityLabel(lang("Reset balance", "重置色彩平衡"))
-                            }
-                            BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
-                        }
-                    }
-                }
-                Divider()
-                Label(lang("Film finish", "胶片质感"), systemImage: "camera.filters").font(.footnote.bold())
-                control(lang("Highlight roll-off", "高光过渡"), effect(\.protection), range: 0...1)
-                control(lang("Grain", "颗粒"), effect(\.grain), range: 0...1)
-                control(lang("Halation", "光晕"), effect(\.halation), range: 0...1)
-                Text(lang("Simulated finish · SDR / sRGB", "模拟质感 · SDR / sRGB")).font(.caption2).foregroundStyle(.secondary)
-                Divider()
-                if settings.grade.stock == nil {
-                    DisclosureGroup(isExpanded: $showSpectrum) {
-                        Picker(lang("Layer", "感光层"), selection: $layer) {
-                            Text(lang("Red", "红")).tag(0)
-                            Text(lang("Green", "绿")).tag(1)
-                            Text(lang("Blue", "蓝")).tag(2)
-                        }.pickerStyle(.segmented)
-                        Spectrum(peaks: peaks, layer: layer, value: peak, editing: editing).frame(height: 84)
-                        Text(lang("Peak", "峰值") + " · \(Int(peak.wrappedValue)) nm").font(.caption.monospacedDigit())
-                        Slider(value: peak, in: peakRange, step: 1, onEditingChanged: editing).accessibilityLabel(lang("Peak wavelength", "峰值波长"))
-                    } label: {
-                        Label(lang("Studio Sensitivity", "工作室感光曲线"), systemImage: "waveform.path").font(.footnote.bold())
-                    }
-                }
-                studioMenu.frame(minHeight: 32)
-                Divider()
-                HStack {
-                    Button(lang("Save recipe", "保存配方")) {
-                        if let bytes = try? JSONEncoder().encode(settings.framed(Framing())) { recipe = String(decoding: bytes, as: UTF8.self) }
-                    }
-                    Spacer()
-                    Button(lang("Apply saved", "应用配方")) { if let s = saved { apply(s) } }.disabled(saved == nil)
-                }.font(.caption).buttonStyle(.bordered)
-            }.padding(16)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .id(lensTab)
         }
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.1)))
     }
+
+    private func adjustments(split: Bool) -> some View {
+        // In the two-column iPad inspector, keep both gradients visible on first
+        // opening without taking space from the photo or shrinking hit targets.
+        VStack(alignment: .leading, spacing: split ? 5 : 11) {
+            HStack {
+                if let film = settings.grade.stock {
+                    Button { inspectStock = film } label: {
+                        HStack(spacing: 6) {
+                            Text(film.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                            Image(systemName: "info.circle")
+                        }.frame(minHeight: 32)
+                    }.accessibilityLabel(lang("View \(film.name) curves and source", "查看 \(film.name) 曲线与来源"))
+                } else {
+                    Text(lang("Studio · synthetic", "工作室 · 合成风格")).font(.subheadline.bold())
+                }
+                Spacer()
+                Button(lang("Reset", "重置")) {
+                    apply(Settings(grade: Grade(stock: settings.grade.stock, printMode: settings.grade.printMode)))
+                }.font(.caption)
+            }
+            if let film = settings.grade.stock, !film.mono {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(settings.grade.printBalance == .classic ? lang("Legacy positive", "旧版转正") : lang("Endura · Print balance", "Endura · 印相平衡"))
+                        .font(.footnote.bold())
+                    PrintSelector(mode: Binding(get: { settings.grade.printBalance },
+                                                set: { apply(settings.printing($0)) }))
+                    Text(settings.grade.printBalance.explanation(lang)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
+            layout {
+                VStack(alignment: .leading, spacing: split ? balanceSpacing : 8) {
+                    Label(lang("Light", "光线"), systemImage: "sun.max").font(.footnote.bold())
+                    control(lang("Exposure · EV", "曝光 · EV"), "exposure", controls.ev, range: -2...2, paired: split)
+                    control(lang("Contrast", "对比度"), "contrast", controls.grade.contrast, range: -0.5...0.5, paired: split)
+                    if settings.grade.stock != .hp5 {
+                        control(lang("Saturation", "饱和度"), "saturation", controls.grade.saturation, range: -1...1, paired: split)
+                    }
+                }
+                if settings.grade.stock == .hp5 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(lang("Black & white", "黑白"), systemImage: "circle.lefthalf.filled").font(.footnote.bold())
+                        Text("ILFOTEC HC 1+31 · 6½ min · 20 °C").font(.caption2)
+                        Text(lang("Color adjustments are kept for color film.", "切回彩色胶片时会恢复色彩调整。")).font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    whiteBalance
+                }
+            }
+            if settings.grade.stock != .hp5 {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(lang("Color Balance", "色彩平衡"), systemImage: "circle.hexagongrid").font(.footnote.bold())
+                        Spacer()
+                        Button { var value = settings; value.grade.x = 0; value.grade.y = 0; apply(value) } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                        }.accessibilityLabel(lang("Reset balance", "重置色彩平衡"))
+                    }
+                    BalanceWheel(grade: controls.grade, editing: editing).frame(height: 132)
+                }
+            }
+            Divider()
+            Label(lang("Film finish", "胶片质感"), systemImage: "camera.filters").font(.footnote.bold())
+            control(lang("Highlight roll-off", "高光过渡"), "rolloff", effect(\.protection), range: 0...1)
+            control(lang("Grain", "颗粒"), "grain", effect(\.grain), range: 0...1)
+            control(lang("Halation", "光晕"), "halation", effect(\.halation), range: 0...1)
+            Text(lang("Simulated finish · SDR / sRGB", "模拟质感 · SDR / sRGB")).font(.caption2).foregroundStyle(.secondary)
+            Divider()
+            if settings.grade.stock == nil {
+                DisclosureGroup(isExpanded: $showSpectrum) {
+                    Picker(lang("Layer", "感光层"), selection: $layer) {
+                        Text(lang("Red", "红")).tag(0)
+                        Text(lang("Green", "绿")).tag(1)
+                        Text(lang("Blue", "蓝")).tag(2)
+                    }.pickerStyle(.segmented)
+                    Spectrum(peaks: peaks, layer: layer, value: peak, editing: editing).frame(height: 84)
+                    AdjustmentRow(title: lang("Peak wavelength", "峰值波长"), id: "editor.peak",
+                                  value: peak, range: peakRange, step: 1, format: "%.0f nm",
+                                  neutral: [620.0, 535, 450][layer], editing: editing)
+                } label: {
+                    Label(lang("Studio Sensitivity", "工作室感光曲线"), systemImage: "waveform.path").font(.footnote.bold())
+                }
+            }
+            studioMenu.frame(minHeight: 32)
+            Divider()
+            recipePanel
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, split ? 8 : 16)
+    }
+
+    private func saveRecipe() {
+        guard let bytes = try? JSONEncoder().encode(settings.colourRecipe) else {
+            message = lang("Unable to save the recipe.", "未能保存配方。")
+            return
+        }
+        recipe = String(decoding: bytes, as: UTF8.self)
+        recipeNotice = lang("Recipe saved", "配方已保存")
+    }
+
+    private var recipePanel: some View {
+        let stored = saved
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(lang("Recipe", "配方"), systemImage: "square.on.square").font(.footnote.bold())
+                Spacer()
+                if let stored {
+                    Text(stored.grade.stock?.name ?? lang("Studio", "工作室"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Text(lang("Reuse film and colour on another photo. Crop and lens stay with each project.",
+                      "把胶片和调色套用到另一张照片。裁切和镜头校正保留各自的设置。"))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(lang("Save recipe", "保存配方")) {
+                    if let stored, stored.colourRecipe != settings.colourRecipe { replaceRecipe = true }
+                    else { saveRecipe() }
+                }.accessibilityIdentifier("recipe.save")
+                Spacer()
+                Button(lang("Apply saved", "应用配方")) {
+                    if let stored {
+                        apply(stored)
+                        recipeNotice = lang("Recipe applied", "已应用配方")
+                    }
+                }.disabled(stored == nil).accessibilityIdentifier("recipe.apply")
+            }.font(.caption).buttonStyle(.bordered)
+            Text(recipeNotice.isEmpty ? lang("One recipe on this iPad", "本机可保存一份配方") : recipeNotice)
+                .font(.caption2).foregroundStyle(recipeNotice.isEmpty ? Color.secondary : accent)
+                .accessibilityIdentifier("recipe.status")
+                .task(id: recipeNotice) {
+                    guard !recipeNotice.isEmpty else { return }
+                    do { try await Task.sleep(nanoseconds: 2_500_000_000) } catch { return }
+                    recipeNotice = ""
+                }
+        }
+        .alert(lang("Replace saved recipe?", "覆盖已保存的配方？"), isPresented: $replaceRecipe) {
+            Button(lang("Cancel", "取消"), role: .cancel) {}
+            Button(lang("Replace", "覆盖"), role: .destructive) { saveRecipe() }
+        } message: {
+            Text(lang("Only one recipe is stored. Existing projects keep their edits.",
+                      "本机仅保存一份配方，已编辑的项目不会改变。"))
+        }
+    }
+
     private var peaks: [Double] { [620 + settings.shift, 535 + settings.green, 450 + settings.blue] }
     private var peakRange: ClosedRange<Double> { [570.0...670.0, 505.0...565.0, 400.0...500.0][layer] }
     private var peak: Binding<Double> {
@@ -794,7 +964,7 @@ struct ContentView: View {
     }
 
     private func save(_ frame: CGImage, as type: UTType, previewOnly: Bool = false) {
-        guard !adjusting, saving == nil, output != nil, completed == settings else { return }
+        guard !inspectingLens, !adjusting, saving == nil, output != nil, completed == settings else { return }
         let photo = previewOnly ? nil : project.original, params = settings
         format = type
         message = ""
@@ -851,6 +1021,7 @@ struct ContentView: View {
     }
 
     private func cropTools() {
+        lensBefore = false
         editing(false)
         showCrop = true
     }
@@ -875,14 +1046,14 @@ struct ContentView: View {
                     .disabled(!history.canRedo).keyboardShortcut("z", modifiers: [.command, .shift])
             }
             Spacer(minLength: 0)
-            if wide && !adjusting && completed != settings { ProgressView().controlSize(.small) }
+            if wide && !adjusting && (!ready || completed != readySettings) { ProgressView().controlSize(.small) }
             if width >= 360 {
-                tool(lang("Crop, rotate and correct lens", "裁切、旋转与镜头校正"), "crop.rotate",
-                     "editor.crop", lit: settings.framing != nil, action: cropTools)
-                    .accessibilityValue(settings.framing == nil ? "0" : "1")
+                tool(lang("Crop and rotate", "裁切与旋转"), "crop.rotate",
+                     "editor.crop", lit: settings.geometry.withoutLens != Framing(), action: cropTools)
+                    .accessibilityValue(settings.geometry.withoutLens == Framing() ? "0" : "1")
             }
             compareButton
-            gridButton.disabled(!ready)
+            gridButton.disabled(!ready || inspectingLens || adjusting)
             if wide {
                 tool(lang("Show or hide film stocks", "显示或隐藏胶片栏"), "film", "editor.films",
                      lit: strip) { strip.toggle() }
@@ -892,7 +1063,7 @@ struct ContentView: View {
                 adjustmentsButton
                 Menu {
                     if width < 360 {
-                        Button(lang("Crop, rotate and correct lens", "裁切、旋转与镜头校正"), action: cropTools)
+                        Button(lang("Crop and rotate", "裁切与旋转"), action: cropTools)
                             .accessibilityIdentifier("editor.crop")
                     }
                     if compact {
@@ -938,7 +1109,7 @@ struct ContentView: View {
                 .background(accent, in: Capsule()).foregroundStyle(.black).frame(minHeight: 44)
         }
         .accessibilityIdentifier("editor.export")
-        .disabled(!ready || adjusting || completed != settings || output == nil)
+        .disabled(inspectingLens || !ready || adjusting || completed != settings || output == nil)
     }
 
     var body: some View {
@@ -978,7 +1149,13 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { editing(false); _ = persist(settings) }
         }
-        .onChange(of: panel) { _, showing in if !showing { editing(false) } }
+        .onChange(of: panel) { _, showing in
+            if !showing { editing(false); lensBefore = false }
+        }
+        .onChange(of: settings) { _, _ in
+            if inspectingLens { lensBefore = false }
+            if !draggingLens && lensSample?.params != settings { lensSample = nil }
+        }
         .fullScreenCover(isPresented: $showCrop) {
             CropEditor(project: project, settings: settings, commit: changeFrame, cancel: { showCrop = false })
                 .environment(\.appLanguage, lang)
@@ -1003,9 +1180,11 @@ struct ContentView: View {
         }
         .onChange(of: showSave) { _, active in if !active { document = nil } }
         .onDisappear { saving?.cancel() }
-        .task(id: settings.geometry) { await prepareFrame(settings.geometry) }
-        .task(id: adjusting && ready) {
-            if adjusting && ready { await streamDrafts() }
+        .task(id: preparation) {
+            if let target = preparation { await prepareFrame(target) }
+        }
+        .task(id: adjusting && (ready || draggingLens)) {
+            if adjusting && (ready || draggingLens) { await streamDrafts() }
         }
         .task(id: readySettings) {
             guard let params = readySettings else { return }
@@ -1017,7 +1196,10 @@ struct ContentView: View {
     // never cancels a frame just because another slider tick arrived.
     private func streamDrafts() async {
         var previous: Settings?
-        let source = prepared.draft
+        let lens = draggingLens
+        // Geometry must always be calculated from the uncropped input.
+        let source = lens ? prepared.lensDraft : prepared.draft
+        if lens && prepared.geometry.lens != settings.geometry.lens { return }
         while adjusting && !Task.isCancelled {
             let params = settings
             if previous == params {
@@ -1025,11 +1207,25 @@ struct ContentView: View {
                 continue
             }
             let start = ContinuousClock.now
-            let job = Task.detached(priority: .userInitiated) { params.render(source) }
+            let job = Task.detached(priority: .userInitiated) { () -> (CGImage, CGImage)? in
+                let base: CGImage
+                if lens {
+                    guard let mapped = params.geometry.image(source) else { return nil }
+                    base = mapped
+                } else {
+                    base = source
+                }
+                guard let frame = params.render(base) else { return nil }
+                return (base, frame)
+            }
             let result = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
-            guard adjusting, !Task.isCancelled else { return }
+            guard adjusting, lens == draggingLens, !Task.isCancelled else { return }
             if let result {
-                output = result
+                if lens {
+                    lensSample = LensSample(params: params, source: result.0, result: result.1)
+                } else {
+                    output = result.1
+                }
                 completed = nil
                 #if targetEnvironment(simulator)
                 draftCount += 1
@@ -1045,7 +1241,8 @@ struct ContentView: View {
             let source = prepared.frame
             let job = Task.detached(priority: .userInitiated) { params.render(source) }
             let result = await withTaskCancellationHandler(operation: { await job.value }, onCancel: { job.cancel() })
-            guard !Task.isCancelled, !adjusting, settings == params else { return }
+            guard !Task.isCancelled, readySettings == params else { return }
+            lensSample = nil
             output = result
             completed = result == nil ? nil : params
             #if targetEnvironment(simulator)
@@ -1065,6 +1262,7 @@ struct ContentView: View {
                 smokeStage("finish, history and export checks")
                 let stats = Studio.verifyFinish()
                 EditHistory.verify(source)
+                smokeStage("export round trip")
                 do { try PhotoSource.verifyExport() } catch { fatalError("Export test failed: \(error)") }
                 let marker = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("preview-ready")
                 smokeStage("wait for strip")

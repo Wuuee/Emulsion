@@ -5,12 +5,14 @@ struct PhotoCanvas: UIViewRepresentable {
     let source: CGImage
     let edited: CGImage?
     let split: Bool
+    let lensGrid: Bool
+    let layoutSize: CGSize
     @Environment(\.appLanguage) private var lang
 
     func makeUIView(context: Context) -> PhotoViewport { PhotoViewport(frame: .zero) }
 
     func updateUIView(_ view: PhotoViewport, context: Context) {
-        view.configure(source: source, edited: edited, split: split, language: lang)
+        view.configure(source: source, edited: edited, split: split, language: lang, lensGrid: lensGrid, layoutSize: layoutSize)
     }
 }
 
@@ -24,6 +26,7 @@ private final class SplitControl: UIControl {
 // visible image rect, and its x-coordinate is converted back to image space.
 final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private let scroll = UIScrollView()
+    private let grid = CAShapeLayer()
     private let canvas = UIView()
     private let processed = UIImageView()
     private let reveal = UIView()
@@ -63,6 +66,15 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
         scroll.isAccessibilityElement = true
         scroll.accessibilityIdentifier = "photo.viewport"
         addSubview(scroll)
+        grid.fillColor = nil
+        grid.strokeColor = UIColor.white.withAlphaComponent(0.62).cgColor
+        grid.lineWidth = 0.65
+        grid.shadowColor = UIColor.black.cgColor
+        grid.shadowRadius = 0.8
+        grid.shadowOpacity = 0.95
+        grid.shadowOffset = .zero
+        grid.isHidden = true
+        layer.addSublayer(grid)
         scroll.addSubview(canvas)
         // The viewport owns two-finger magnification, including touches that
         // start over the separator. UIScrollView keeps its single-finger pan.
@@ -125,10 +137,13 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func configure(source: CGImage, edited: CGImage?, split: Bool, language: AppLanguage) {
-        if original.image?.cgImage !== source {
-            original.image = UIImage(cgImage: source)
-            photoSize = CGSize(width: source.width, height: source.height)
+    func configure(source: CGImage, edited: CGImage?, split: Bool, language: AppLanguage,
+                   lensGrid: Bool, layoutSize: CGSize) {
+        grid.isHidden = !lensGrid
+        if original.image?.cgImage !== source { original.image = UIImage(cgImage: source) }
+        // Replacing pixels during lens scrubbing must not reset zoom, pan or split.
+        if photoSize != layoutSize {
+            photoSize = layoutSize
             lastSize = .zero
             holding = false
             fraction = 0.5
@@ -189,6 +204,22 @@ final class PhotoViewport: UIView, UIScrollViewDelegate, UIGestureRecognizerDele
     private func positionOverlay() {
         let visible = visiblePhoto
         guard !fitting, !visible.isNull, !visible.isEmpty else { return }
+        if !grid.isHidden && (grid.frame != visible || grid.path == nil) {
+            let path = CGMutablePath()
+            for step in 1..<8 {
+                let f = CGFloat(step) / 8
+                let x = f*visible.width, y = f*visible.height
+                path.move(to: CGPoint(x: x, y: 0))
+                path.addLine(to: CGPoint(x: x, y: visible.height))
+                path.move(to: CGPoint(x: 0, y: y))
+                path.addLine(to: CGPoint(x: visible.width, y: y))
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            grid.frame = visible
+            grid.path = path
+            CATransaction.commit()
+        }
         let x = visible.minX + visible.width * fraction
         let cut = canvas.convert(CGPoint(x: x, y: visible.midY), from: self).x
         let width = holding ? canvas.bounds.width : (split ? min(canvas.bounds.width, max(0, cut)) : 0)
