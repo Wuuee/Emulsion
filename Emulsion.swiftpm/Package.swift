@@ -13,7 +13,7 @@ let package = Package(
             bundleIdentifier: "com.wuuee.emulsion.prototype",
             teamIdentifier: "",
             displayVersion: "1.4",
-            bundleVersion: "20",
+            bundleVersion: "21",
             appIcon: .placeholder(icon: .camera),
             accentColor: .presetColor(.orange),
             supportedDeviceFamilies: [.pad],

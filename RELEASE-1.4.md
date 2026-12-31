@@ -15,6 +15,11 @@
 - 胶片效果为独立模拟，未经厂商认证。彩色配置和印相表改编自 [Andrea Volpato 的 spektrafilm](https://github.com/andreavolpato/spektrafilm)，© 2026，采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。HP5 Plus 使用独立拟合。详见 [许可与修改记录](Emulsion.swiftpm/FilmData/CHANGELOG.txt)。
 - CI 生成的 IPA 未签名，安装前需要有效签名与设备授权。它不能直接分发给公众安装。当前没有公开下载或 App Store 上架承诺。
 
+## Build 21 · 白平衡滑杆
+
+- 色温和色调各自使用一条渐变轨道，白色滑块直接指示当前位置。保留实时预览、轻点数值重置和单次拖动撤销。
+- 调色参数、配方格式和成像算法沿用 Build 20。本次控件与交互测试由 Codex 辅助编写。
+
 ## Build 20 · 编辑器
 
 - 镜头校正独立到主编辑器的调整面板，支持网格、校正前后切换和镜头单独重置。裁切工具保留旋转、比例、校平和取景。镜头、裁切、调色分别撤销。

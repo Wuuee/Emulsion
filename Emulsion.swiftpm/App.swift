@@ -748,6 +748,8 @@ struct ContentView: View {
             Text(lang("Zero keeps the imported white balance.", "零点沿用导入时的白平衡。"))
                 .font(.caption2).foregroundStyle(.secondary)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("editor.whiteBalance")
     }
 
     private func effect(_ key: WritableKeyPath<Grade, Double?>) -> Binding<Double> {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import CoreGraphics
 
 /// A temporary edit session. Only Done writes to EditHistory.
@@ -307,6 +308,67 @@ private struct CropGuides: View {
     }
 }
 
+// Use UIKit's thumb, tracking and accessibility, with a single, stationary
+// gradient behind it. Only these sliders get transparent system tracks.
+private struct GradientSlider: UIViewRepresentable {
+    let title: String
+    let id: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let editing: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> UISlider {
+        let slider = UISlider(frame: .zero)
+        slider.minimumTrackTintColor = .clear
+        slider.maximumTrackTintColor = .clear
+        slider.isContinuous = true
+        let target = context.coordinator
+        slider.addTarget(target, action: #selector(Coordinator.begin), for: .touchDown)
+        slider.addTarget(target, action: #selector(Coordinator.change(_:)), for: .valueChanged)
+        slider.addTarget(target, action: #selector(Coordinator.end(_:)),
+                         for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        return slider
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISlider, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        return CGSize(width: width, height: 44)
+    }
+
+    func updateUIView(_ slider: UISlider, context: Context) {
+        context.coordinator.owner = self
+        slider.isEnabled = context.environment.isEnabled
+        slider.accessibilityLabel = title
+        slider.accessibilityIdentifier = id
+        guard !slider.isTracking else { return }
+        slider.minimumValue = Float(range.lowerBound)
+        slider.maximumValue = Float(range.upperBound)
+        slider.value = Float(value)
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var owner: GradientSlider
+        init(_ owner: GradientSlider) { self.owner = owner }
+
+        @objc func begin() { owner.editing(true) }
+
+        @objc func change(_ slider: UISlider) {
+            let low = owner.range.lowerBound
+            let tick = ((Double(slider.value) - low) / owner.step).rounded()
+            let next = min(owner.range.upperBound, max(low, low + tick * owner.step))
+            if owner.value != next { owner.value = next }
+        }
+
+        @objc func end(_ slider: UISlider) {
+            slider.value = Float(owner.value)
+            owner.editing(false)
+        }
+    }
+}
+
 struct AdjustmentRow: View {
     @Environment(\.appLanguage) private var lang
     let title: String
@@ -339,12 +401,16 @@ struct AdjustmentRow: View {
                 .accessibilityValue(reading)
                 .accessibilityIdentifier(id + ".reset")
             }
-            Slider(value: $value, in: range, step: step, onEditingChanged: editing)
-                .accessibilityLabel(title).accessibilityIdentifier(id)
-            if !gradient.isEmpty {
-                LinearGradient(colors: gradient, startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 3).clipShape(Capsule()).allowsHitTesting(false)
-                    .accessibilityHidden(true)
+            if gradient.isEmpty {
+                Slider(value: $value, in: range, step: step, onEditingChanged: editing)
+                    .accessibilityLabel(title).accessibilityIdentifier(id)
+            } else {
+                GradientSlider(title: title, id: id, value: $value, range: range, step: step, editing: editing)
+                    .background {
+                        LinearGradient(colors: gradient, startPoint: .leading, endPoint: .trailing)
+                            .frame(height: 8).clipShape(Capsule())
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
             }
         }
     }

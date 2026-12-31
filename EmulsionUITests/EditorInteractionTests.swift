@@ -33,8 +33,8 @@ final class EditorInteractionTests: XCTestCase {
             XCTAssertTrue(element.waitForExistence(timeout: 12), "Missing \(id)")
             element.tap()
         }
-        func shot(_ name: String) {
-            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        func shot(_ name: String, of element: XCUIElement? = nil) {
+            let capture = XCTAttachment(screenshot: element?.screenshot() ?? XCUIScreen.main.screenshot())
             capture.name = name
             capture.lifetime = .keepAlways
             add(capture)
@@ -218,6 +218,13 @@ final class EditorInteractionTests: XCTestCase {
             let temperature = app.sliders["editor.temperature"]
             let tint = app.sliders["editor.tint"]
             XCTAssertTrue(temperature.waitForExistence(timeout: 12))
+            XCTAssertTrue(tint.waitForExistence(timeout: 8))
+            let balance = control("editor.whiteBalance")
+            XCTAssertTrue(balance.waitForExistence(timeout: 8))
+            XCTAssertGreaterThanOrEqual(temperature.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(tint.frame.height, 44)
+            XCTAssertEqual(temperature.frame.width, tint.frame.width, accuracy: 1)
+            shot("balance-neutral", of: balance)
             let original = temperature.value as? String
             let startTint = tint.value as? String
             let before = control("photo.viewport").screenshot().pngRepresentation
@@ -230,6 +237,7 @@ final class EditorInteractionTests: XCTestCase {
             waitEnabled("editor.export")
             XCTAssertNotEqual(control("photo.viewport").screenshot().pngRepresentation, before)
             shot("white-balance")
+            shot("balance-tracks", of: balance)
             tap("editor.temperature.reset")
             XCTAssertEqual(temperature.value as? String, original)
             XCTAssertEqual(tint.value as? String, green)
