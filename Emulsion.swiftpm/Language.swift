@@ -65,7 +65,7 @@ extension PrintMode {
         switch self {
         case .proof: return language(detail, "共用 25% 的滤色设定，保留部分印相偏色。")
         case .neutral: return language(detail, "根据每款负片分别校正印相色彩。")
-        case .classic: return language(detail, "沿用第 14 版的转正方式，不模拟相纸。")
+        case .classic: return language(detail, "沿用旧版的负片转正效果，不模拟相纸印制。")
         }
     }
 }

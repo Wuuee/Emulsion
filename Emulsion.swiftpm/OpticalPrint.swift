@@ -17,7 +17,7 @@ enum PrintMode: String, CaseIterable, Codable, Sendable {
         switch self {
         case .proof: return "25% shared filtration leaves a print color cast."
         case .neutral: return "Individual filtration balances each negative."
-        case .classic: return "Build 14 conversion, without a paper model."
+        case .classic: return "Uses the legacy negative conversion; no paper-print simulation."
         }
     }
 }
