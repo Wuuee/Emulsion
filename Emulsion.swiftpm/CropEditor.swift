@@ -311,6 +311,7 @@ private struct CropGuides: View {
 // Use UIKit's thumb, tracking and accessibility, with a single, stationary
 // gradient behind it. Only these sliders get transparent system tracks.
 private struct GradientSlider: UIViewRepresentable {
+    static let height: CGFloat = 44
     let title: String
     let id: String
     @Binding var value: Double
@@ -335,7 +336,7 @@ private struct GradientSlider: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISlider, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
-        return CGSize(width: width, height: 44)
+        return CGSize(width: width, height: Self.height)
     }
 
     func updateUIView(_ slider: UISlider, context: Context) {
@@ -379,6 +380,7 @@ struct AdjustmentRow: View {
     var format: String = "%+.2f"
     var neutral: Double = 0
     var gradient: [Color] = []
+    var pairedWithBalance = false
     let editing: (Bool) -> Void
 
     private var reading: String {
@@ -403,6 +405,7 @@ struct AdjustmentRow: View {
             }
             if gradient.isEmpty {
                 Slider(value: $value, in: range, step: step, onEditingChanged: editing)
+                    .frame(minHeight: pairedWithBalance ? GradientSlider.height : nil)
                     .accessibilityLabel(title).accessibilityIdentifier(id)
             } else {
                 GradientSlider(title: title, id: id, value: $value, range: range, step: step, editing: editing)

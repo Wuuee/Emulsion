@@ -732,12 +732,15 @@ struct ContentView: View {
     }
 
     private func control(_ title: String, _ id: String, _ binding: Binding<Double>,
-                         range: ClosedRange<Double>) -> some View {
-        AdjustmentRow(title: title, id: "editor." + id, value: binding, range: range, editing: editing)
+                         range: ClosedRange<Double>, paired: Bool = false) -> some View {
+        AdjustmentRow(title: title, id: "editor." + id, value: binding, range: range,
+                      pairedWithBalance: paired, editing: editing)
     }
 
+    private let balanceSpacing: CGFloat = 2
+
     private var whiteBalance: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: balanceSpacing) {
             Label(lang("White balance", "白平衡"), systemImage: "thermometer.medium").font(.footnote.bold())
             AdjustmentRow(title: lang("Temperature", "色温"), id: "editor.temperature",
                           value: effect(\.temperature), range: -100...100, step: 1, format: "%+.0f",
@@ -801,7 +804,9 @@ struct ContentView: View {
     }
 
     private func adjustments(split: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
+        // In the two-column iPad inspector, keep both gradients visible on first
+        // opening without taking space from the photo or shrinking hit targets.
+        VStack(alignment: .leading, spacing: split ? 5 : 11) {
             HStack {
                 if let film = settings.grade.stock {
                     Button { inspectStock = film } label: {
@@ -831,12 +836,12 @@ struct ContentView: View {
             Divider()
             let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 25)) : AnyLayout(VStackLayout(spacing: 15))
             layout {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: split ? balanceSpacing : 8) {
                     Label(lang("Light", "光线"), systemImage: "sun.max").font(.footnote.bold())
-                    control(lang("Exposure · EV", "曝光 · EV"), "exposure", controls.ev, range: -2...2)
-                    control(lang("Contrast", "对比度"), "contrast", controls.grade.contrast, range: -0.5...0.5)
+                    control(lang("Exposure · EV", "曝光 · EV"), "exposure", controls.ev, range: -2...2, paired: split)
+                    control(lang("Contrast", "对比度"), "contrast", controls.grade.contrast, range: -0.5...0.5, paired: split)
                     if settings.grade.stock != .hp5 {
-                        control(lang("Saturation", "饱和度"), "saturation", controls.grade.saturation, range: -1...1)
+                        control(lang("Saturation", "饱和度"), "saturation", controls.grade.saturation, range: -1...1, paired: split)
                     }
                 }
                 if settings.grade.stock == .hp5 {
@@ -886,7 +891,9 @@ struct ContentView: View {
             studioMenu.frame(minHeight: 32)
             Divider()
             recipePanel
-        }.padding(16)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, split ? 8 : 16)
     }
 
     private func saveRecipe() {

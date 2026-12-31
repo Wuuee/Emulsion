@@ -213,10 +213,21 @@ final class EditorInteractionTests: XCTestCase {
             return
         }
         if part == "balance" {
-            XCUIDevice.shared.orientation = .landscapeLeft
-            waitEnabled("editor.export")
             let temperature = app.sliders["editor.temperature"]
             let tint = app.sliders["editor.tint"]
+            XCUIDevice.shared.orientation = .portrait
+            waitEnabled("editor.export")
+            XCTAssertTrue(tint.waitForExistence(timeout: 8))
+            let viewport = app.scrollViews.containing(.slider, identifier: "editor.temperature").firstMatch
+            XCTAssertTrue(viewport.waitForExistence(timeout: 8))
+            if app.frame.width > 570 && app.frame.height >= 1050 {
+                XCTAssertLessThanOrEqual(tint.frame.maxY, viewport.frame.maxY + 1)
+                XCTAssertEqual(temperature.frame.midY, app.sliders["editor.exposure"].frame.midY, accuracy: 2)
+                XCTAssertEqual(tint.frame.midY, app.sliders["editor.contrast"].frame.midY, accuracy: 2)
+            }
+            shot("balance-portrait")
+            XCUIDevice.shared.orientation = .landscapeLeft
+            waitEnabled("editor.export")
             XCTAssertTrue(temperature.waitForExistence(timeout: 12))
             XCTAssertTrue(tint.waitForExistence(timeout: 8))
             let balance = control("editor.whiteBalance")
@@ -238,6 +249,12 @@ final class EditorInteractionTests: XCTestCase {
             XCTAssertNotEqual(control("photo.viewport").screenshot().pngRepresentation, before)
             shot("white-balance")
             shot("balance-tracks", of: balance)
+            // A continuous drag is one history entry, regardless of the number of preview frames.
+            tap("editor.undo")
+            XCTAssertEqual(tint.value as? String, startTint)
+            XCTAssertEqual(temperature.value as? String, warm)
+            tap("editor.redo")
+            XCTAssertEqual(tint.value as? String, green)
             tap("editor.temperature.reset")
             XCTAssertEqual(temperature.value as? String, original)
             XCTAssertEqual(tint.value as? String, green)
@@ -258,7 +275,6 @@ final class EditorInteractionTests: XCTestCase {
             XCTAssertEqual(tint.value as? String, green)
             #if CI_PHOTOS
             // Save in the isolated hosted simulator. Never touch a local user's preferences.
-            let viewport = app.scrollViews.containing(.slider, identifier: "editor.temperature").firstMatch
             XCTAssertTrue(viewport.waitForExistence(timeout: 8))
             viewport.swipeUp()
             tap("recipe.save")
